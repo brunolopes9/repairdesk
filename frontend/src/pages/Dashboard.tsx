@@ -13,6 +13,7 @@ import { VENDA_TIPO } from '../lib/vendas/types';
 import { Destaque } from './dashboard/Destaque';
 import { Vendas30Dias } from './dashboard/Vendas30Dias';
 import { EntregasLista } from './dashboard/EntregasLista';
+import { Lembretes } from './dashboard/Lembretes';
 
 /**
  * Doc 94 + redesenho 18/11/2026: em cima, 4 números grandes que se clicam (hoje, o mês contra o mês
@@ -112,6 +113,7 @@ export default function Dashboard() {
         </div>
 
         <div className="space-y-4">
+          <Lembretes />
           <AgendaProximos />
           <SectionCard title="Em curso">
             <dl className="grid grid-cols-2 gap-2 text-sm">

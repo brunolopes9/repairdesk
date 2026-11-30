@@ -9,6 +9,10 @@ export const toast = {
   success(message: string, description?: string) {
     return sonnerToast.success(message, { description });
   },
+  /** 30/11: sucesso com um botão (ex.: «Anular» depois de marcar um lembrete como feito). */
+  successWithAction(message: string, action: { label: string; onClick: () => void }) {
+    return sonnerToast.success(message, { action });
+  },
   error(message: string, description?: string) {
     return sonnerToast.error(message, { description });
   },
