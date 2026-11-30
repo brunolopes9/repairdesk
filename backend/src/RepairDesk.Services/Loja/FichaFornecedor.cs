@@ -501,7 +501,33 @@ public sealed partial class FichaFornecedor : IFichaFornecedor
         var t = Atributos(titulo);
         if (t.Except(n).Any(a => a != "semframe")) return false;
         if (n.Contains("frame") && t.Contains("semframe")) return false;
-        return !n.Contains("sp") || t.Contains("sp");
+        if (n.Contains("sp") && !t.Contains("sp")) return false;
+        // A tampa azul do S9 vinha com as fotos da preta: com cor nos dois, tem de haver uma em comum.
+        var cn = CoresDe(nome);
+        var ct = CoresDe(titulo);
+        return cn.Count == 0 || ct.Count == 0 || cn.Overlaps(ct);
+    }
+
+    private static readonly (string Cor, Regex Re)[] CoresPtEn =
+    [
+        ("preto", new Regex(@"\b(pret[oa]|black|negr[oa])\b")),
+        ("branco", new Regex(@"\b(branc[oa]|white|blanc[oa])\b")),
+        ("azul", new Regex(@"\b(azul|blue)\b")),
+        ("vermelho", new Regex(@"\b(vermelh[oa]|red|roj[oa])\b")),
+        ("verde", new Regex(@"\b(verde|green)\b")),
+        ("rosa", new Regex(@"\b(rosa|pink)\b")),
+        ("roxo", new Regex(@"\b(rox[oa]|purple|violet[ae]?|lavanda|lavender|lilac)\b")),
+        ("amarelo", new Regex(@"\b(amarel[oa]|yellow)\b")),
+        ("dourado", new Regex(@"\b(dourad[oa]|gold)\b")),
+        ("prateado", new Regex(@"\b(pratead[oa]|silver|plata)\b")),
+        ("cinzento", new Regex(@"\b(cinzent[oa]|gr[ae]y|grafite|graphite)\b")),
+        ("meia-noite", new Regex(@"meia-noite|midnight")),
+    ];
+
+    private static HashSet<string> CoresDe(string texto)
+    {
+        var s = texto.ToLowerInvariant();
+        return CoresPtEn.Where(c => c.Re.IsMatch(s)).Select(c => c.Cor).ToHashSet();
     }
 
     private static HashSet<string> Atributos(string texto)

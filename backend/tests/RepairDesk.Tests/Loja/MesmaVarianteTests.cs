@@ -21,6 +21,18 @@ public class MesmaVarianteTests
     [InlineData("Ecrã iPhone 13", "iPhone 13 Display And Digitizer Black Refurbished", false)]
     [InlineData("Moldura Samsung A15 azul", "Samsung Galaxy A15 Middle Frame Blue", true)]
     [InlineData("Bateria iPhone 14 (OEM)", "iPhone 14 Battery OEM", true)]
+    // Cor: a tampa azul não fica com as fotos da preta; sem cor num dos lados não se compara.
+    [InlineData("Tampa traseira Samsung Galaxy S9 azul", "Samsung Galaxy S9 G960 Battery Cover Black", false)]
+    [InlineData("Tampa traseira Samsung Galaxy S9 azul", "Back Cover Samsung Galaxy S9/G960 Blue", true)]
+    [InlineData("Ecrã Samsung A16 5G azul / preto", "Samsung Galaxy A16 5G Display Black", true)]
+    [InlineData("Tampa traseira iPhone 13", "iPhone 13 Back Glass Blue", true)]
     public void So_aceita_a_mesma_variante(string nome, string titulo, bool esperado)
         => FichaFornecedor.MesmaVariante(nome, titulo).Should().Be(esperado);
+
+    [Theory]
+    [InlineData("N/A", "Tampa traseira Samsung Galaxy S9 azul", "Samsung")]
+    [InlineData("n/a", "Ecrã Huawei P Smart 2019", "Huawei")]
+    [InlineData("Hoco", "Carregador Hoco N83", "Hoco")]
+    public void Marca_ignora_NA(string fornecedor, string titulo, string esperado)
+        => ProdutoAutomatico.Marca(fornecedor, titulo).Should().Be(esperado);
 }

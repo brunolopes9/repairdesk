@@ -210,10 +210,11 @@ public sealed partial class ProdutoAutomatico : IProdutoAutomatico
         (new(@"\b(playstation|ps5|ps4|dualsense)\b", RegexOptions.IgnoreCase), "Sony"),
     ];
 
-    /// <summary>Marca do fornecedor (vendor) quando é uma marca a sério; senão, pelo título. Peças sem marca → «Genérico».</summary>
+    /// <summary>Marca do fornecedor (vendor) quando é uma marca a sério; senão, pelo título. Peças sem marca → «Genérico».
+    /// 30/11: «N/A» da Tudo4Mobile/4Phones não é marca (o S9 e o A15 saíram com marca «N/A»).</summary>
     public static string Marca(string? doFornecedor, string titulo)
     {
-        if (!string.IsNullOrWhiteSpace(doFornecedor) && !Regex.IsMatch(doFornecedor, "4phones|tudo4mobile|mobilesentrix|oem|generic", RegexOptions.IgnoreCase))
+        if (!string.IsNullOrWhiteSpace(doFornecedor) && !Regex.IsMatch(doFornecedor, @"4phones|tudo4mobile|mobilesentrix|oem|generic|^\s*(n/?a|none|unknown|no brand|sem marca|-)\s*$", RegexOptions.IgnoreCase))
             return Cortar(doFornecedor.Trim(), 60)!;
         foreach (var (re, m) in Marcas)
             if (re.IsMatch(titulo)) return m;
