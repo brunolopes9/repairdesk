@@ -18,6 +18,7 @@ import {
   LojaEstado,
   LojaOrigem,
   LojaRegimeIva,
+  QUALIDADES_PECA,
   euro,
   lojaApi,
   type GuardarProdutoLoja,
@@ -41,6 +42,7 @@ function paraForm(p: ProdutoLoja): GuardarProdutoLoja {
     armazenamentoGb: p.armazenamentoGb, descricao: p.descricao, specs: p.specs, slug: p.slug, seoTitulo: p.seoTitulo, seoDescricao: p.seoDescricao,
     precoAnterior: p.precoAnterior ?? null, unidades: p.unidades ?? null, artigoId: p.artigoId ?? null,
     precoProprio: p.precoProprio ?? false,
+    qualidade: p.qualidade ?? null,
   };
 }
 
@@ -304,7 +306,9 @@ export default function ProdutoLojaEditor() {
 
   const p = produto.data;
   const { iva, lucro } = estimar(f);
-  const minimoGarantia = f.estado === LojaEstado.Usado ? 18 : 36;
+  // 30/11: peças pulled são usadas — 18 meses, como os bens usados.
+  const qualidadeVista = f.qualidade === 'nenhuma' ? null : f.qualidade ?? p?.qualidadeEfetiva ?? null;
+  const minimoGarantia = f.estado === LojaEstado.Usado || qualidadeVista === 'pulled' ? 18 : 36;
   const fotos = p?.fotos ?? [];
 
   const mudarEstado = (estado: LojaEstado) =>
@@ -394,6 +398,20 @@ export default function ProdutoLojaEditor() {
           )}
           <Campo label="Garantia ao cliente (meses)" hint={`Mínimo legal: ${minimoGarantia} meses${f.estado === LojaEstado.Usado ? ' (com acordo expresso)' : ' — novos (mesmo de caixa aberta) e recondicionados'}.`}>
             <input className={input} inputMode="numeric" value={f.garantiaMeses} onChange={(e) => set('garantiaMeses', Number(e.target.value) || 0)} />
+          </Campo>
+          <Campo label="Classificação da peça" hint={f.qualidade == null
+            ? (p?.qualidadeEfetiva ? `Automática: «${QUALIDADES_PECA.find((q) => q.chave === p.qualidadeEfetiva)?.rotulo}» (do nome na fatura).` : 'Automática: a fatura não diz a qualidade — escolhe-a para aparecer a etiqueta no site.')
+            : 'Aparece como etiqueta no site (cartão e página do produto).'}>
+            <select className={input} value={f.qualidade ?? ''} onChange={(e) => {
+              const q = e.target.value || null;
+              setF((s) => ({ ...s, qualidade: q,
+                // Pulled = usada: propõe 18 meses; ao sair de pulled volta aos 36 se estava nos 18.
+                garantiaMeses: q === 'pulled' && s.garantiaMeses === 36 ? 18 : q !== 'pulled' && s.garantiaMeses === 18 && s.estado !== LojaEstado.Usado ? 36 : s.garantiaMeses }));
+            }}>
+              <option value="">Automática (o que diz a fatura)</option>
+              {QUALIDADES_PECA.map((q) => <option key={q.chave} value={q.chave}>{q.rotulo} — {q.ajuda}</option>)}
+              <option value="nenhuma">Sem etiqueta (acessórios)</option>
+            </select>
           </Campo>
           <Campo label="Regime de IVA" hint="Margem: só bens em segunda mão comprados sem IVA (ex.: a particulares). O cliente vê sempre o mesmo preço.">
             <select className={input} value={f.regimeIva} disabled={!segundaMao(f.estado)} onChange={(e) => set('regimeIva', Number(e.target.value) as LojaRegimeIva)}>

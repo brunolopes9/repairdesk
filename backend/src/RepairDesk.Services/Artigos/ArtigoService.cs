@@ -120,7 +120,9 @@ public sealed record ArtigosEmLoteRequest(IReadOnlyList<ArtigoEmLoteItem> Itens,
 
 /// <summary>Sprint 655: o que a loja online precisa de um artigo — preço de venda (c/ IVA), stock e custo s/ IVA.</summary>
 /// <remarks>Sprint 658: <c>Gtin</c> = EAN-13 do fabricante (o da embalagem), quando existe e é válido — vai para o Google Shopping.</remarks>
-public sealed record ArtigoLojaResumo(Guid Id, int Numero, string Nome, int? PrecoCents, int Stock, decimal? CustoSemIva, bool Ativo, string? Gtin = null);
+public sealed record ArtigoLojaResumo(Guid Id, int Numero, string Nome, int? PrecoCents, int Stock, decimal? CustoSemIva, bool Ativo, string? Gtin = null,
+    /// <summary>30/11: qualidade da peça dita pelo fornecedor (nome do artigo/fatura e lotes) — chave de <see cref="Loja.QualidadePeca"/>.</summary>
+    string? Qualidade = null);
 
 public interface IArtigoService
 {
@@ -200,7 +202,8 @@ public class ArtigoService : IArtigoService
         var pedidos = ids.ToHashSet();
         return (await _repo.ListAsync(null, true, ct)).Where(a => pedidos.Contains(a.Id))
             .ToDictionary(a => a.Id, a => new ArtigoLojaResumo(a.Id, a.Numero, a.NomeFatura ?? a.Nome, PrecoEfetivo(a), Stock(a),
-                CustoSemIva(a) is { } c ? Math.Round(c, 2) : null, a.Ativo, GtinFabricante(a)));
+                CustoSemIva(a) is { } c ? Math.Round(c, 2) : null, a.Ativo, GtinFabricante(a),
+                Loja.QualidadePeca.Detetar(a.Lotes.Select(l => l.Descricao).Prepend(a.NomeFatura).Prepend(a.Nome))));
     }
 
     public async Task<ArtigoDetalheDto> GetAsync(Guid id, CancellationToken ct = default)

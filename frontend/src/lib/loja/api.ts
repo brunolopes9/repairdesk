@@ -76,7 +76,25 @@ export interface ProdutoLoja {
   artigoNumero?: number | null;
   artigoNome?: string | null;
   precoProprio?: boolean;
+  /** 30/11: classificação escolhida (null = automática) e a que o site mostra. */
+  qualidade?: string | null;
+  qualidadeEfetiva?: string | null;
 }
+
+/** 30/11: classificação da peça (etiqueta no site, como na Micro Wire). Igual a QualidadePeca.Todas no servidor. */
+export const QUALIDADES_PECA: { chave: string; rotulo: string; ajuda: string }[] = [
+  { chave: 'compativel', rotulo: 'Compatível', ajuda: 'nova, fabrico independente, a mais económica' },
+  { chave: 'premium', rotulo: 'Premium', ajuda: 'fabrico independente de gama superior' },
+  { chave: 'incell', rotulo: 'InCell', ajuda: 'ecrã LCD de fabrico independente' },
+  { chave: 'hard-oled', rotulo: 'Hard OLED', ajuda: 'ecrã OLED rígido de fabrico independente' },
+  { chave: 'soft-oled', rotulo: 'Soft OLED', ajuda: 'ecrã OLED flexível de fabrico independente' },
+  { chave: 'oem', rotulo: 'OEM', ajuda: 'cadeia de fornecimento original, sem marca' },
+  { chave: 'sem-placa', rotulo: 'Sem placa', ajuda: 'bateria sem a placa de proteção' },
+  { chave: 'recondicionado', rotulo: 'Recondicionado', ajuda: 'componente original com partes substituídas' },
+  { chave: 'pulled', rotulo: 'Pulled', ajuda: 'original retirada de outro equipamento (usada — 18 meses)' },
+  { chave: 'original', rotulo: 'Original', ajuda: 'peça da marca' },
+  { chave: 'service-pack', rotulo: 'Service Pack', ajuda: 'nova e oficial da marca' },
+];
 
 export interface GuardarProdutoLoja {
   titulo: string;
@@ -107,6 +125,8 @@ export interface GuardarProdutoLoja {
   artigoId?: string | null;
   /** 18/11: com artigo ligado, preço só da loja (ex.: película sem aplicação a 9,90 €). */
   precoProprio?: boolean;
+  /** 30/11: classificação da peça; null = automática (o que diz a fatura), «nenhuma» = sem etiqueta. */
+  qualidade?: string | null;
 }
 
 interface UploadFotoTicket {

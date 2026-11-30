@@ -40,7 +40,9 @@ public sealed record GuardarProdutoLojaRequest(
     /// <summary>Sprint 655: artigo do stock — com ele, preço, custo e unidades vêm do artigo (o que vier aqui é ignorado).</summary>
     Guid? ArtigoId = null,
     /// <summary>18/11: com artigo ligado, mantém este preço em vez do do balcão (ex.: película sem aplicação).</summary>
-    bool PrecoProprio = false);
+    bool PrecoProprio = false,
+    /// <summary>30/11: classificação da peça (chave de <see cref="QualidadePeca"/>, «nenhuma» = sem etiqueta). Null = automática.</summary>
+    string? Qualidade = null);
 
 public sealed record ImportarProdutosResultado(int Criados, int JaExistiam, IReadOnlyList<ProdutoLojaDto> Produtos);
 
@@ -56,7 +58,9 @@ public sealed record ProdutoLojaDto(
     string? SeoTitulo, string? SeoDescricao, bool Publicado, DateTime? PublicadoEm, string UrlSite,
     IReadOnlyList<ProdutoLojaFotoDto> Fotos, DateTime CreatedAt, DateTime? UpdatedAt,
     decimal? PrecoAnterior = null, int? Unidades = null,
-    Guid? ArtigoId = null, int? ArtigoNumero = null, string? ArtigoNome = null, bool PrecoProprio = false);
+    Guid? ArtigoId = null, int? ArtigoNumero = null, string? ArtigoNome = null, bool PrecoProprio = false,
+    /// <summary>30/11: a escolhida (null = automática) e a que o site mostra (a escolhida ou a detetada no nome da fatura).</summary>
+    string? Qualidade = null, string? QualidadeEfetiva = null);
 
 /// <summary>Vista pública (gerador do site) — SEM custo nem margem.</summary>
 public sealed record CatalogoProdutoDto(
@@ -67,7 +71,9 @@ public sealed record CatalogoProdutoDto(
     /// <summary>Sprint 654: preço riscado (só se maior que o preço) e unidades (null = não mostra).</summary>
     decimal? PrecoAnterior = null, int? Unidades = null,
     /// <summary>Sprint 658: EAN-13 do fabricante (null = sem identificador).</summary>
-    string? Gtin = null);
+    string? Gtin = null,
+    /// <summary>30/11: classificação da peça para a etiqueta (chave e rótulo); null = sem etiqueta.</summary>
+    string? Qualidade = null, string? QualidadeRotulo = null);
 
 public sealed record CatalogoFotoDto(string Url, string? Alt);
 
@@ -331,9 +337,13 @@ public sealed class LojaService : ILojaService
 
         // Garantia mínima legal ao consumidor (DL 84/2021, art. 12.º): bens novos e recondicionados 3 anos;
         // usados (não recondicionados) podem ir a 18 meses por acordo expresso.
-        var minimo = req.Estado == LojaEstado.Usado ? 18 : 36;
+        if (!QualidadePeca.Valida(req.Qualidade))
+            throw new ValidationException("qualidade_invalida", "Classificação da peça desconhecida.");
+        // 30/11: peças pulled (retiradas de outro equipamento) são bens usados — 18 meses, como os usados.
+        var usada = req.Estado == LojaEstado.Usado || QualidadePeca.Usada(req.Qualidade);
+        var minimo = usada ? 18 : 36;
         if (req.GarantiaMeses < minimo || req.GarantiaMeses > 120)
-            throw new ValidationException("garantia_abaixo_lei", req.Estado == LojaEstado.Usado
+            throw new ValidationException("garantia_abaixo_lei", usada
                 ? "Bens usados: a garantia mínima ao consumidor é de 18 meses (com acordo expresso)."
                 : "Bens novos (mesmo de caixa aberta) e recondicionados: a garantia mínima ao consumidor é de 3 anos (36 meses).");
         if (req.RegimeIva == LojaRegimeIva.Margem && req.Estado is not (LojaEstado.Recondicionado or LojaEstado.Usado))
@@ -368,6 +378,7 @@ public sealed class LojaService : ILojaService
         p.Estado = req.Estado;
         p.Grau = req.Grau;
         p.GarantiaMeses = req.GarantiaMeses;
+        p.Qualidade = string.IsNullOrWhiteSpace(req.Qualidade) ? null : req.Qualidade;
         p.RegimeIva = req.RegimeIva;
         p.Origem = req.Origem;
         p.FornecedorId = req.Origem == LojaOrigem.Fornecedor ? req.FornecedorId : null;
@@ -459,8 +470,13 @@ public sealed class LojaService : ILojaService
                 f.Enviada ? _storage?.CreateDownloadUrl(f.StorageKey, ValidadeLeitura) : null, f.Enviada, f.Bytes)).ToList(),
             p.CreatedAt, p.UpdatedAt, p.PrecoAnteriorCents / 100m, p.Unidades,
             p.ArtigoId, p.ArtigoId is { } a && _ligados.TryGetValue(a, out var r) ? r.Numero : null,
-            p.ArtigoId is { } a2 && _ligados.TryGetValue(a2, out var r2) ? r2.Nome : null, p.PrecoProprio);
+            p.ArtigoId is { } a2 && _ligados.TryGetValue(a2, out var r2) ? r2.Nome : null, p.PrecoProprio,
+            p.Qualidade, QualidadeDe(p));
     }
+
+    /// <summary>30/11: a escolhida no editor ou, nas peças, a que o fornecedor escreveu (artigo ligado, senão o título).</summary>
+    private string? QualidadeDe(ProdutoLoja p) => QualidadePeca.Efetiva(p.Qualidade, p.Categoria == LojaCategoria.Pecas,
+        () => p.ArtigoId is { } a && _ligados.TryGetValue(a, out var r) && r.Qualidade is { } q ? q : QualidadePeca.Detetar([p.Titulo]));
 
     private CatalogoProdutoDto ToCatalogo(ProdutoLoja p) => new(
         p.Slug, CategoriaSlug(p.Categoria), p.Titulo, p.Marca, p.Modelo, p.Estado.ToString(), p.Grau?.ToString(),
@@ -472,7 +488,8 @@ public sealed class LojaService : ILojaService
             .Select(f => new CatalogoFotoDto(_storage?.CreateDownloadUrl(f.StorageKey, ValidadeLeitura) ?? "", f.Alt ?? p.Titulo)).ToList(),
         p.UpdatedAt ?? p.CreatedAt,
         p.PrecoAnteriorCents is { } ant && ant > p.PrecoCents ? ant / 100m : null, p.Unidades,
-        p.ArtigoId is { } aid && _ligados.TryGetValue(aid, out var r) ? r.Gtin : null);
+        p.ArtigoId is { } aid && _ligados.TryGetValue(aid, out var r) ? r.Gtin : null,
+        QualidadeDe(p), QualidadePeca.Rotulo(QualidadeDe(p)));
 
     private static string EstadoTexto(LojaEstado e) => e switch
     {

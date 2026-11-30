@@ -14,6 +14,7 @@ public class ProdutoLojaConfiguration : IEntityTypeConfiguration<ProdutoLoja>
         builder.Property(x => x.Slug).HasMaxLength(120).IsRequired();
         builder.Property(x => x.Titulo).HasMaxLength(160).IsRequired();
         builder.Property(x => x.Marca).HasMaxLength(60).IsRequired();
+        builder.Property(x => x.Qualidade).HasMaxLength(30);
         builder.Property(x => x.Modelo).HasMaxLength(80);
         builder.Property(x => x.Cor).HasMaxLength(40);
         builder.Property(x => x.Descricao).HasMaxLength(8000);

@@ -2664,6 +2664,10 @@ namespace RepairDesk.DAL.Migrations
                     b.Property<DateTime?>("PublicadoEm")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("Qualidade")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.Property<int?>("RamGb")
                         .HasColumnType("int");
 

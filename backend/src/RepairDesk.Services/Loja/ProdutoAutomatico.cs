@@ -56,14 +56,18 @@ public sealed partial class ProdutoAutomatico : IProdutoAutomatico
         // Artigo já na loja ou sem preço: o LojaService recusa com a mensagem certa (fonte única das regras).
         var ficha = await _ficha.ProcurarProdutoAsync(Codigos(artigo), ct, Nomes(artigo));
         var titulo = Titulo(artigo);
+        var categoria = Categoria(artigo.Categoria, titulo);
+        // 30/11: a classificação vem só do que o fornecedor escreveu; pulled = peça usada → 18 meses de garantia.
+        var qualidade = categoria == LojaCategoria.Pecas ? QualidadePeca.Detetar(Nomes(artigo)) : null;
+        var usada = QualidadePeca.Usada(qualidade);
         var req = new GuardarProdutoLojaRequest(
             Titulo: titulo,
             Marca: Marca(ficha?.Marca, titulo),
             Modelo: null,
-            Categoria: Categoria(artigo.Categoria, titulo),
-            Estado: LojaEstado.Novo,
+            Categoria: categoria,
+            Estado: usada ? LojaEstado.Usado : LojaEstado.Novo,
             Grau: null,
-            GarantiaMeses: 36,
+            GarantiaMeses: usada ? 18 : 36,
             RegimeIva: LojaRegimeIva.Normal,
             Origem: LojaOrigem.Proprio,
             FornecedorId: null,
@@ -72,7 +76,8 @@ public sealed partial class ProdutoAutomatico : IProdutoAutomatico
             Custo: null,
             Cor: null, RamGb: null, ArmazenamentoGb: null,
             Descricao: null, Specs: null, Slug: null, SeoTitulo: null, SeoDescricao: null,
-            ArtigoId: artigo.Id);
+            ArtigoId: artigo.Id,
+            Qualidade: qualidade);
         var produto = await _loja.CreateAsync(req, ct);
 
         var avisos = new List<string>();

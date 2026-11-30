@@ -24,6 +24,9 @@ public class ProdutoLoja : BaseEntity, ITenantEntity
     public LojaGrau? Grau { get; set; }
     /// <summary>Obrigatória e mostrada no selo. Novos e recondicionados: mínimo legal de 36 meses (DL 84/2021).</summary>
     public int GarantiaMeses { get; set; }
+
+    /// <summary>30/11: classificação da peça escolhida no editor (compativel, pulled, service-pack…, «nenhuma»). Null = automática.</summary>
+    public string? Qualidade { get; set; }
     public LojaRegimeIva RegimeIva { get; set; }
 
     public LojaOrigem Origem { get; set; }
