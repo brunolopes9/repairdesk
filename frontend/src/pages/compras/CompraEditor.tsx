@@ -56,6 +56,8 @@ interface DocForm {
   portesIva: string;
   total: string;
   notas: string;
+  /** 30/11: stock anterior ao início de atividade — sem fatura nem IVA de entrada. */
+  stockInicial: boolean;
 }
 
 const novaLinha = (): LinhaForm => ({
@@ -77,6 +79,7 @@ function fromDoc(doc: CompraDocumento): { form: DocForm; linhas: LinhaForm[] } {
       portesIva: num(doc.portesIva),
       total: num(doc.totalDocumento),
       notas: doc.notas ?? '',
+      stockInicial: !!doc.stockInicial,
     },
     linhas: doc.linhas.map((l) => ({
       key: l.id,
@@ -158,7 +161,7 @@ export default function CompraEditor() {
   const faturaAplicada = useRef(false);
 
   const [form, setForm] = useState<DocForm>({
-    fornecedorId: '', data: hoje(), numeroFatura: '', encomendas: '', metodoPagamento: '', portes: '', portesIva: '', total: '', notas: '',
+    fornecedorId: '', data: hoje(), numeroFatura: '', encomendas: '', metodoPagamento: '', portes: '', portesIva: '', total: '', notas: '', stockInicial: false,
   });
   const [linhas, setLinhas] = useState<LinhaForm[]>([novaLinha()]);
   const [duplicado, setDuplicado] = useState<string | null>(null);
@@ -188,7 +191,7 @@ export default function CompraEditor() {
 
   const fornecedor: Fornecedor | undefined = fornecedores.data?.find((f) => f.id === form.fornecedorId);
   const regime = fornecedor?.regimeIva ?? REGIME_IVA.Nacional;
-  const taxaDefeito = regime === REGIME_IVA.Nacional ? TAXA_VENDA : 0;
+  const taxaDefeito = !form.stockInicial && regime === REGIME_IVA.Nacional ? TAXA_VENDA : 0;
 
   const calc = useMemo(() => {
     const porLinha = linhas.map((l) => {
@@ -210,16 +213,16 @@ export default function CompraEditor() {
       const pago = parseDecimal(l.preco); const qtd = Number(l.quantidade) || 0;
       if (pago == null || qtd <= 0) return s;
       const t = (parseDecimal(l.taxa) ?? taxaDefeito * 100) / 100;
-      return s + qtd * (t > 0 ? pago : pago * 1.23);
+      return s + qtd * (t > 0 || form.stockInicial ? pago : pago * 1.23);
     }, 0) + portes;
     return { porLinha, totalLinhas, calculado: totalLinhas + portes, diferenca, portesUn, custoTotalComIva };
-  }, [linhas, form.portes, form.total, taxaDefeito]);
+  }, [linhas, form.portes, form.total, form.stockInicial, taxaDefeito]);
 
   // Sprint 574: com a fatura registada, o que vem da fatura (fornecedor, data, nºs, portes, total e as linhas)
   // fica bloqueado — é um documento emitido. Lucro, localização, pagamento e notas são nossos e editam-se.
   // Um erro de leitura da IA corrige-se com "Corrigir dados da fatura" (só administrador, fica na auditoria).
   const [corrigir, setCorrigir] = useState(false);
-  const bloqueada = !isNew && !!existente.data && !existente.data.faturaEmFalta && !corrigir;
+  const bloqueada = !isNew && !!existente.data && !existente.data.faturaEmFalta && !existente.data.stockInicial && !corrigir;
 
   // Sprint 586: "Vender" — abre uma venda nova com estes lotes (texto da fatura em português, preço sugerido).
   const paraVender = linhas.filter((l) => l.id && l.emStock > 0);
@@ -242,7 +245,8 @@ export default function CompraEditor() {
     return {
       fornecedorId: form.fornecedorId,
       data: form.data,
-      numeroFatura: form.numeroFatura.trim() || null,
+      numeroFatura: form.stockInicial ? null : form.numeroFatura.trim() || null,
+      stockInicial: form.stockInicial,
       numerosEncomenda: form.encomendas.trim() ? [form.encomendas] : null,
       metodoPagamento: form.metodoPagamento.trim() || null,
       portesPagos: parseDecimal(form.portes) ?? 0,
@@ -450,6 +454,15 @@ export default function CompraEditor() {
       )}
 
       <SectionCard title="Documento">
+        <label className="mb-3 flex items-start gap-2 rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 text-sm dark:border-zinc-800 dark:bg-zinc-950/50"
+          title="Material comprado antes de abrir a atividade: não há fatura com o NIF da empresa nem IVA a deduzir">
+          <input type="checkbox" className="mt-0.5" disabled={bloqueada} checked={form.stockInicial}
+            onChange={(e) => setForm({ ...form, stockInicial: e.target.checked, numeroFatura: e.target.checked ? '' : form.numeroFatura })} />
+          <span>
+            <span className="font-medium">Stock anterior à atividade (sem fatura)</span>
+            <span className="block text-xs text-zinc-500">Comprado antes de abrir o negócio: IVA de compra 0 %, não conta como «compra sem fatura» nem no IVA/IRS. Na venda entregas o IVA todo.</span>
+          </span>
+        </label>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <label className="block sm:col-span-2">
             <span className={labelCls}>Fornecedor *</span>
@@ -467,10 +480,10 @@ export default function CompraEditor() {
             <span className={labelCls}>Pagamento</span>
             <input value={form.metodoPagamento} onChange={(e) => setForm({ ...form, metodoPagamento: e.target.value })} className={inputCls} placeholder="MB Way, PayPal…" maxLength={50} />
           </label>
-          <label className="block">
+          {!form.stockInicial && <label className="block">
             <span className={labelCls}>Nº da fatura</span>
             <input disabled={bloqueada} value={form.numeroFatura} onChange={(e) => setForm({ ...form, numeroFatura: e.target.value })} className={inputCls} placeholder="Vazio = fatura em falta" maxLength={100} />
-          </label>
+          </label>}
           <label className="block">
             <span className={labelCls}>Nº encomenda(s)</span>
             <input disabled={bloqueada} value={form.encomendas} onChange={(e) => setForm({ ...form, encomendas: e.target.value })} className={inputCls} placeholder="ex.: 12345" />
@@ -479,10 +492,10 @@ export default function CompraEditor() {
             <span className={labelCls}>Portes pagos (c/ IVA)</span>
             <input disabled={bloqueada} inputMode="decimal" value={form.portes} onChange={(e) => setForm({ ...form, portes: e.target.value })} className={inputCls} placeholder="0,00" />
           </label>
-          <label className="block">
+          {!form.stockInicial && <label className="block">
             <span className={labelCls}>IVA dos portes</span>
             <input disabled={bloqueada} inputMode="decimal" value={form.portesIva} onChange={(e) => setForm({ ...form, portesIva: e.target.value })} className={inputCls} placeholder={regime === REGIME_IVA.Nacional ? 'ex.: 0,73' : '0'} />
-          </label>
+          </label>}
           <label className="block">
             <span className={labelCls}>Total impresso no documento</span>
             <input disabled={bloqueada} inputMode="decimal" value={form.total} onChange={(e) => setForm({ ...form, total: e.target.value })} className={inputCls} placeholder="Para conferir" />
@@ -560,12 +573,12 @@ export default function CompraEditor() {
                         if (pago == null || pago <= 0) return null;
                         const t = (parseDecimal(l.taxa) ?? taxaDefeito * 100) / 100;
                         const semIva = t > 0 ? pago / (1 + t) : pago;
-                        const comIva = t > 0 ? pago : pago * 1.23;
+                        const comIva = t > 0 || form.stockInicial ? pago : pago * 1.23;
                         return <span className="mt-1 block whitespace-nowrap text-[11px] leading-4 text-zinc-500"><strong className="text-xs text-zinc-900 dark:text-zinc-100">{formatEur(comIva)} c/ IVA</strong><br />{formatEur(semIva)} s/ IVA
                           {calc.portesUn > 0 && <><br /><span className="font-semibold text-amber-700 dark:text-amber-300" title="Portes da compra divididos por igual pelas unidades">+ {formatEur(calc.portesUn)} portes = {formatEur(comIva + calc.portesUn)}</span></>}</span>;
                       })()}
                     </td>
-                    <td className="py-2 pr-2"><input disabled={bloqueada} aria-label="Taxa de IVA" inputMode="decimal" value={l.taxa} onChange={(e) => setLinha(l.key, { taxa: e.target.value })} className={inputCls} placeholder={String(taxaDefeito * 100)} /></td>
+                    <td className="py-2 pr-2"><input disabled={bloqueada || form.stockInicial} aria-label="Taxa de IVA" inputMode="decimal" value={l.taxa} onChange={(e) => setLinha(l.key, { taxa: e.target.value })} className={inputCls} placeholder={String(taxaDefeito * 100)} /></td>
                     <td className="py-2 pr-2"><input aria-label="Lucro unitário" inputMode="decimal" value={l.lucro} onChange={(e) => setLinha(l.key, { lucro: e.target.value })} className={inputCls} placeholder={String(lucroPorDefeito(l.descricao))} /></td>
                     <td className="py-2 pr-2"><input aria-label="Localização" value={l.localizacao} onChange={(e) => setLinha(l.key, { localizacao: e.target.value })} className={inputCls} maxLength={100} /></td>
                     <td className="py-2 pr-2 pt-4 text-right tabular-nums">{c ? formatEur(c.precoFinalComIva) : '—'}</td>

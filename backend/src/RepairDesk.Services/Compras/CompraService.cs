@@ -94,6 +94,7 @@ public class CompraService : ICompraService
             throw new ValidationException("no_tenant_context", "Sem contexto de tenant.");
 
         var fornecedor = await RequireFornecedorAsync(req.FornecedorId, ct);
+        req = Normalizar(req);
         var (numeroFatura, encomendas) = Validate(req);
         await EnsureNotDuplicateAsync(req, fornecedor.Id, numeroFatura, encomendas, null, ct);
 
@@ -125,8 +126,9 @@ public class CompraService : ICompraService
     {
         var doc = await _repo.FindByIdAsync(id, ct) ?? throw new NotFoundException("CompraDocumento", id);
         var fornecedor = doc.FornecedorId == req.FornecedorId ? doc.Fornecedor! : await RequireFornecedorAsync(req.FornecedorId, ct);
+        req = Normalizar(req);
         var (numeroFatura, encomendas) = Validate(req);
-        var faturada = !doc.FaturaEmFalta;
+        var faturada = !doc.FaturaEmFalta && !doc.StockInicial;
         if (faturada && !req.CorrigirDadosDaFatura && MudaDadosDaFatura(doc, req, fornecedor, numeroFatura, encomendas) is { } campo)
             throw new ConflictException("fatura_bloqueada",
                 $"Esta compra tem a fatura {doc.NumeroFatura} registada — {campo} vem da fatura e não se altera. " +
@@ -261,7 +263,7 @@ public class CompraService : ICompraService
                 l.Id, l.Numero, doc.Id, doc.Fornecedor?.Name ?? "—", doc.Data, Referencia(doc), doc.FaturaEmFalta,
                 l.Descricao, l.Localizacao, q, l.PrecoUnitarioPago,
                 q * l.PrecoUnitarioPago, q * u.CustoSemIva, u.PrecoFinalComIva, q * u.LucroQueSobra, q * u.IvaAPagarEstado, l.TaxaIvaCompra, l.ArtigoId, l.Artigo?.Sku, PrecoArtigo(l) is { } pa ? pa / 100m : null, TextoVenda(l),
-                l.LucroUnitario, doc.Fornecedor?.RegimeIva == RegimeIvaFornecedor.UeAutoliquidacao, l.Artigo?.Nome,
+                l.LucroUnitario, doc.Autoliquidacao, l.Artigo?.Nome,
                 PortesDoDocumento(doc, unidadesPorDoc.GetValueOrDefault(doc.Id)));
         }).ToList();
     }
@@ -353,6 +355,15 @@ public class CompraService : ICompraService
         => await _fornecedores.FindByIdAsync(id, ct)
            ?? throw new ValidationException("fornecedor_inexistente", "Escolhe um fornecedor válido.");
 
+    /// <summary>30/11: no stock inicial não há fatura nem IVA de entrada — qualquer valor que venha é ignorado.</summary>
+    private static CompraDocumentoWriteRequest Normalizar(CompraDocumentoWriteRequest req)
+        => !req.StockInicial ? req : req with
+        {
+            NumeroFatura = null,
+            PortesIva = 0m,
+            Linhas = req.Linhas?.Select(l => l with { TaxaIvaCompra = 0m }).ToList() ?? [],
+        };
+
     private static (string? NumeroFatura, IReadOnlyList<string> Encomendas) Validate(CompraDocumentoWriteRequest req)
     {
         if (req.Data == default)
@@ -420,6 +431,7 @@ public class CompraService : ICompraService
         doc.PortesIva = req.PortesIva;
         doc.TotalDocumento = req.TotalDocumento;
         doc.Notas = Clean(req.Notas, 2000);
+        doc.StockInicial = req.StockInicial;
     }
 
     private static CompraLinha NewLinha(Guid tenantId, CompraLinhaWriteRequest l, Fornecedor fornecedor) => new()
@@ -503,11 +515,11 @@ public class CompraService : ICompraService
 
     private static CalculoUnidade Calc(CompraLinha l)
         => IvaEngine.Unidade(l.PrecoUnitarioPago, l.TaxaIvaCompra, l.LucroUnitario, TaxaVenda,
-            l.Documento?.Fornecedor?.RegimeIva == RegimeIvaFornecedor.UeAutoliquidacao);
+            l.Documento?.Autoliquidacao == true);
 
     private static ResumoIva.Linha ToResumoLinha(CompraLinha l)
         => new(l.Quantidade, l.QuantidadeVendida, l.QuantidadeAbatida, l.PrecoUnitarioPago, l.TaxaIvaCompra, l.LucroUnitario,
-            l.Documento?.Fornecedor?.RegimeIva == RegimeIvaFornecedor.UeAutoliquidacao);
+            l.Documento?.Autoliquidacao == true);
 
     private static ResumoColunaDto ToColuna(ResumoIva.Coluna c)
         => new(c.Unidades, c.ValorCobradoComIva, c.ValorPecasPago, c.IvaDaVenda, c.IvaJaPagoFornecedores,
@@ -526,7 +538,7 @@ public class CompraService : ICompraService
     private static CompraDocumentoDto ToDto(CompraDocumento d)
     {
         var fornecedor = d.Fornecedor;
-        var ue = fornecedor?.RegimeIva == RegimeIvaFornecedor.UeAutoliquidacao;
+        var ue = d.Autoliquidacao;
         var unidadesDoc = d.Linhas.Sum(l => l.Quantidade);
         var linhas = d.Linhas.OrderBy(l => l.Numero).ThenBy(l => l.CreatedAt).Select(l =>
         {
@@ -549,6 +561,6 @@ public class CompraService : ICompraService
             d.MetodoPagamento, d.PortesPagos, d.PortesIva, d.TotalDocumento, d.Notas, d.FaturaEmFalta,
             d.SupplierInvoiceImportId,
             linhas.Sum(l => l.Quantidade), linhas.Sum(l => l.QuantidadeEmStock),
-            totalLinhas, rec.TotalCalculado, rec.Diferenca, rec.TemDiferenca, linhas);
+            totalLinhas, rec.TotalCalculado, rec.Diferenca, rec.TemDiferenca, linhas, d.StockInicial);
     }
 }

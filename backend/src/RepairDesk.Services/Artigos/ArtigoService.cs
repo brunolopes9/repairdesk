@@ -759,7 +759,7 @@ public class ArtigoService : IArtigoService
 
     private static decimal PrecoCalculado(CompraLinha l)
         => IvaEngine.Unidade(l.PrecoUnitarioPago, l.TaxaIvaCompra, l.LucroUnitario, FiscalDefaults.TaxaIvaNormal,
-            l.Documento?.Fornecedor?.RegimeIva == RegimeIvaFornecedor.UeAutoliquidacao).PrecoFinalComIva;
+            l.Documento?.Autoliquidacao == true).PrecoFinalComIva;
 
     public async Task<IReadOnlyList<CategoriaArtigoDto>> CategoriasAsync(CancellationToken ct = default)
     {

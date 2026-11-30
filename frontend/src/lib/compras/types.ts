@@ -70,6 +70,8 @@ export interface CompraDocumento {
   diferenca: number | null;
   temDiferenca: boolean;
   linhas: CompraLinha[];
+  /** 30/11: stock anterior ao início de atividade (sem fatura, sem IVA de entrada, fora do apuramento). */
+  stockInicial?: boolean;
 }
 
 export interface CompraLinhaWrite {
@@ -100,6 +102,8 @@ export interface CompraDocumentoWrite {
   ignorarDuplicado?: boolean;
   /** Sprint 574: corrigir dados de uma fatura já registada (só Admin). */
   corrigirDadosDaFatura?: boolean;
+  /** 30/11: stock anterior ao início de atividade. */
+  stockInicial?: boolean;
 }
 
 export interface CompraFiltro {

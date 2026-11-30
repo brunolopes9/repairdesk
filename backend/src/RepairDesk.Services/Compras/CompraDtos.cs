@@ -63,7 +63,9 @@ public sealed record CompraDocumentoDto(
     decimal TotalCalculado,
     decimal? Diferenca,
     bool TemDiferenca,
-    IReadOnlyList<CompraLinhaDto> Linhas);
+    IReadOnlyList<CompraLinhaDto> Linhas,
+    /// <summary>30/11: stock anterior ao início de atividade (sem fatura, sem IVA de entrada).</summary>
+    bool StockInicial = false);
 
 public sealed record CompraLinhaWriteRequest(
     Guid? Id,
@@ -97,7 +99,9 @@ public sealed record CompraDocumentoWriteRequest(
     bool IgnorarDuplicado = false,
     // Sprint 574: com fatura registada, os dados da fatura ficam bloqueados; true = corrigir um erro de
     // leitura (só Admin, fica na auditoria).
-    bool CorrigirDadosDaFatura = false);
+    bool CorrigirDadosDaFatura = false,
+    // 30/11: stock comprado antes do início de atividade — sem nº de fatura, IVA de compra 0 %, fora do apuramento.
+    bool StockInicial = false);
 
 public sealed record CompraDuplicadoDto(Guid Id, DateTime Data, string? NumeroFatura, string? NumerosEncomenda);
 

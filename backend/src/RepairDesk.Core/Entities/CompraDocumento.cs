@@ -55,5 +55,15 @@ public class CompraDocumento : BaseEntity, ITenantEntity
 
     public List<CompraLinha> Linhas { get; set; } = new();
 
-    public bool FaturaEmFalta => string.IsNullOrWhiteSpace(NumeroFatura);
+    /// <summary>
+    /// 30/11 (Bruno): stock comprado ANTES do início de atividade — não há fatura em nome da empresa nem IVA de
+    /// entrada a deduzir. As linhas ficam com IVA de compra 0 % (a venda entrega o IVA todo), não conta como
+    /// «compra sem fatura» nem entra no apuramento (IVA/IRS) — só serve para ter o stock e o custo para o lucro.
+    /// </summary>
+    public bool StockInicial { get; set; }
+
+    public bool FaturaEmFalta => !StockInicial && string.IsNullOrWhiteSpace(NumeroFatura);
+
+    /// <summary>Autoliquidação UE só para compras reais a fornecedores intracomunitários (o stock inicial não tem IVA nenhum).</summary>
+    public bool Autoliquidacao => !StockInicial && Fornecedor?.RegimeIva == Enums.RegimeIvaFornecedor.UeAutoliquidacao;
 }

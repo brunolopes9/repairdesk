@@ -350,7 +350,8 @@ public class ApuramentoService : IApuramentoService
             .Sum(i => i.Quantidade * i.CustoUnitarioPago!.Value / (1 + FracaoTaxa(i.TaxaIvaCompra))));
 
         // ---- compras (stock) ----
-        var docs = await _compras.ListDocumentosPeriodoAsync(de, ate, ct);
+        // 30/11: o stock anterior ao início de atividade não tem fatura nem IVA — fica fora do apuramento.
+        var docs = (await _compras.ListDocumentosPeriodoAsync(de, ate, ct)).Where(d => !d.StockInicial).ToList();
         decimal baseNac = 0, ivaNac = 0, ivaPortes = 0, baseUe = 0, baseForaUe = 0, baseComIvaLocal = 0;
         foreach (var d in docs)
         {
@@ -577,7 +578,7 @@ public class ApuramentoService : IApuramentoService
         var receitas075 = s075 + s035 + trading;
         var justificadas = EstimativasFiscais.DeducaoEspecifica
             + (await _despesas.ListPeriodoAsync(inicioAno, ate, ct)).Where(d => d.Ambito == DespesaAmbito.Negocio && !d.SemFaturaValida).Sum(d => d.ValorCents / 100m)
-            + (await _compras.ListDocumentosPeriodoAsync(inicioAno, ate, ct)).Sum(d => d.Linhas.Sum(l => l.Quantidade * l.PrecoUnitarioPago) + d.PortesPagos);
+            + (await _compras.ListDocumentosPeriodoAsync(inicioAno, ate, ct)).Where(d => !d.StockInicial).Sum(d => d.Linhas.Sum(l => l.Quantidade * l.PrecoUnitarioPago) + d.PortesPagos);
         var acrescimo = Math.Max(0m, EstimativasFiscais.Regra15 * receitas075 - justificadas);
         var rendimento = bens * EstimativasFiscais.CoefBens
             + (s075 + s035) * coefServicos * fator

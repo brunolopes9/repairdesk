@@ -1282,6 +1282,9 @@ namespace RepairDesk.DAL.Migrations
                         .HasPrecision(12, 4)
                         .HasColumnType("decimal(12,4)");
 
+                    b.Property<bool>("StockInicial")
+                        .HasColumnType("bit");
+
                     b.Property<Guid?>("SupplierInvoiceImportId")
                         .HasColumnType("uniqueidentifier");
 

@@ -15,7 +15,7 @@ public class CompraRepository : ICompraRepository
         var q = _db.ComprasDocumentos.AsNoTracking().Include(d => d.Fornecedor).Include(d => d.Linhas).ThenInclude(l => l.Artigo).AsQueryable();
 
         if (filtro.FornecedorId is { } fid) q = q.Where(d => d.FornecedorId == fid);
-        if (filtro.SoFaturaEmFalta) q = q.Where(d => d.NumeroFatura == null || d.NumeroFatura == "");
+        if (filtro.SoFaturaEmFalta) q = q.Where(d => !d.StockInicial && (d.NumeroFatura == null || d.NumeroFatura == ""));
         if (filtro.DeUtc is { } de) q = q.Where(d => d.Data >= de);
         if (filtro.AteUtc is { } ate) q = q.Where(d => d.Data < ate);
         if (!string.IsNullOrWhiteSpace(filtro.Query))
@@ -133,7 +133,7 @@ public class CompraRepository : ICompraRepository
         var candidatos = await _db.ComprasDocumentos
             .Include(d => d.Fornecedor)
             .Include(d => d.Linhas)
-            .Where(d => d.FornecedorId == fornecedorId)
+            .Where(d => d.FornecedorId == fornecedorId && !d.StockInicial)
             .Where(d =>
                 (num != null && d.NumeroFatura != null && d.NumeroFatura.ToUpper() == num) ||
                 (num != null && d.NumerosEncomenda != null && d.NumerosEncomenda.Contains(num)) ||

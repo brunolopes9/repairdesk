@@ -21,6 +21,7 @@ public class CompraDocumentoConfiguration : IEntityTypeConfiguration<CompraDocum
         builder.Property(x => x.PortesIva).HasPrecision(12, 4);
         builder.Property(x => x.TotalDocumento).HasPrecision(12, 4);
         builder.Ignore(x => x.FaturaEmFalta);
+        builder.Ignore(x => x.Autoliquidacao);
 
         builder.HasOne(x => x.Fornecedor)
             .WithMany()
