@@ -11,13 +11,12 @@ import { InternalTaskStatus, TarefaFoco, type InternalTask } from '../../lib/int
 
 const MAX_VISIVEIS = 8;
 
-/** Ordem: atrasados, Hoje, Semana, sem foco, Ideias; dentro de cada grupo, os mais antigos primeiro. */
-const ORDEM_FOCO: Record<TarefaFoco, number> = { 1: 0, 2: 1, 0: 2, 3: 3 };
+/** Ordem: «Hoje» primeiro; depois os mais recentes (o que acabaste de escrever fica no topo). Os atrasados ficam a vermelho. */
 const atrasado = (t: InternalTask) => !!t.dueAt && new Date(t.dueAt).getTime() < Date.now();
 function ordenar(a: InternalTask, b: InternalTask) {
-  const la = atrasado(a) ? -1 : ORDEM_FOCO[a.foco];
-  const lb = atrasado(b) ? -1 : ORDEM_FOCO[b.foco];
-  return la - lb || a.createdAt.localeCompare(b.createdAt);
+  const ha = a.foco === TarefaFoco.Hoje ? 0 : 1;
+  const hb = b.foco === TarefaFoco.Hoje ? 0 : 1;
+  return ha - hb || b.createdAt.localeCompare(a.createdAt);
 }
 
 /**
