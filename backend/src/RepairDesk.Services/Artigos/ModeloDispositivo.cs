@@ -61,7 +61,7 @@ public static partial class ModeloDispositivo
     {
         if (string.IsNullOrWhiteSpace(descricao)) return null;
         var tipo = TiposPeca.FirstOrDefault(t => t.Regex.IsMatch(descricao)).Nome;
-        if (tipo is null || Extrair(descricao, feminino: tipo is "Bateria" or "Tampa traseira" or "Câmara" or "Moldura") is not { } modelo) return null;
+        if (tipo is null || Extrair(descricao, feminino: tipo is "Bateria" or "Tampa traseira" or "Câmara" or "Lente da câmara" or "Moldura") is not { } modelo) return null;
         return Qualidade(descricao) is { } q ? $"{tipo} {modelo} ({q})" : $"{tipo} {modelo}";
     }
 
@@ -101,6 +101,8 @@ public static partial class ModeloDispositivo
         ("Bateria", new Regex(@"battery|bater[ií]a", RegexOptions.IgnoreCase)),
         // 25/11: «Camera Lens Protector» é um protetor (acessório), não a câmara (peça).
         ("Protetor de câmara", new Regex(@"lens\s+protector|camera\s+(?:lens\s+)?(?:protector|glass)|protetor\s+(?:de\s+)?c[aâ]mara", RegexOptions.IgnoreCase)),
+        // 30/11: «Lente da câmara J3» é o vidro da lente (0,50 €), não o módulo da câmara — ficava «Câmara J3».
+        ("Lente da câmara", new Regex(@"\blente\b|camera\s+lens\b(?!\s+(?:scratch|repair))|\blens\s+(?:glass|cover)", RegexOptions.IgnoreCase)),
         ("Câmara", new Regex(@"camera|c[aâ]mara", RegexOptions.IgnoreCase)),
         ("Altifalante", new Regex(@"speaker|altifalante|ringer|buzzer", RegexOptions.IgnoreCase)),
         ("Moldura", new Regex(@"\bframe\b|moldura", RegexOptions.IgnoreCase)),

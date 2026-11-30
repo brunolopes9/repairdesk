@@ -69,5 +69,8 @@ public class ModeloDispositivoTests
     [InlineData("Casper Camera Lens Protector For Samsung Galaxy S26 / S26 Plus Clear Rings)", "Protetor de câmara Samsung Galaxy S26 / S26 Plus transparente")]
     [InlineData("OLED Assembly With Frame For Xiaomi 13 Lite / Civi 2 Refurbished) Black", "Ecrã Xiaomi 13 Lite / Civi 2 preto (recondicionado)")]
     [InlineData("Amaoe - BGA Reballing Stencil With CPU Position For iPhone 12", null)]
+    // 30/11: a lente (vidro) não é a câmara.
+    [InlineData("Lente da câmara traseira iph XR", "Lente da câmara iPhone XR")]
+    [InlineData("Lente da câmara Samsung Galaxy J3 2017 J330 preta", "Lente da câmara Samsung Galaxy J3 2017 J330 preta")]
     public void NomePeca(string descricao, string? esperado) => ModeloDispositivo.NomePeca(descricao).Should().Be(esperado);
 }
