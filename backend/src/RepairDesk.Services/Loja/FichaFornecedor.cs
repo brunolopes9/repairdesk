@@ -81,20 +81,23 @@ public sealed partial class FichaFornecedor : IFichaFornecedor
                 if (await Tentar(loja, codigo, 1, null, ct) is { } f) return f;
             // 23/11: o 4Phones não pesquisa por SKU — procura pelo nome da fatura e confirma que é o mesmo modelo.
             foreach (var nome in porNome)
-                if (await Tentar(loja, nome, 6, nome, ct) is { } f) return f;
+                if (await Tentar(loja, nome, 6, nome, ct) is { } f && Serve(f)) return f;
             // 23/11: o site só pesquisa em inglês — «Ecrã Samsung A16 5G (Service Pack)» → «Galaxy A16 5G display service pack»,
             // e só aceita um resultado do mesmo modelo, tipo e qualidade (uma bateria OEM não serve de foto a uma original).
             foreach (var c in porNome.Select(ConsultaInglesa).OfType<ConsultaPeca>().DistinctBy(c => c.Q))
-                if (await Tentar(loja, c.Q, 10, null, ct, c) is { } f) return f;
+                if (await Tentar(loja, c.Q, 10, null, ct, c) is { } f && Serve(f)) return f;
         }
         // 23/11: Tudo4Mobile (faturas em papel) — o site pesquisa pelo código da fatura.
         foreach (var codigo in lista)
-            if (await TentarTudo4Mobile(codigo, porNome, ct) is { } f) return f;
+            if (await TentarTudo4Mobile(codigo, porNome, ct) is { } f && Serve(f)) return f;
         // 23/11: as faturas em papel da Tudo4Mobile não trazem código — procura pelo nome (tipo + modelo) e escolhe
         // o título mais parecido do mesmo modelo (cor incluída: a capa preta não fica com a foto da rosa).
         foreach (var q in porNome.Select(ConsultaTudo4Mobile).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).Take(2))
-            if (await TentarTudo4MobileNome(q, porNome, ct) is { } f) return f;
+            if (await TentarTudo4MobileNome(q, porNome, ct) is { } f && Serve(f)) return f;
         return null;
+
+        // 30/11: achado pelo nome → a variante tem de ser a mesma (Service Pack, com frame, recondicionado…).
+        bool Serve(FichaProduto f) => porNome.Count == 0 || porNome.Any(n => MesmaVariante(n, f.Titulo));
     }
 
     private const string Hoco = "https://hocotech.com";
@@ -485,6 +488,38 @@ public sealed partial class FichaFornecedor : IFichaFornecedor
             _logger.LogInformation(ex, "Ficha do fornecedor {Loja} para {Q} indisponível.", loja, q);
             return null;
         }
+    }
+
+    /// <summary>
+    /// 30/11 (A05s sem frame publicado com fotos e texto de «With Frame Service Pack»; A12 compatível como «Service Pack»):
+    /// o modelo igual não chega — o que o título do fornecedor diz da variante (Service Pack, recondicionado, com frame,
+    /// Soft-OLED, InCell…) tem de estar no nome da fatura. Um nome com frame também não aceita um título «sem frame».
+    /// </summary>
+    public static bool MesmaVariante(string nome, string titulo)
+    {
+        var n = Atributos(nome);
+        var t = Atributos(titulo);
+        if (t.Except(n).Any(a => a != "semframe")) return false;
+        if (n.Contains("frame") && t.Contains("semframe")) return false;
+        return !n.Contains("sp") || t.Contains("sp");
+    }
+
+    private static HashSet<string> Atributos(string texto)
+    {
+        var s = texto.ToLowerInvariant();
+        var r = new HashSet<string>();
+        if (Regex.IsMatch(s, @"without frame|sem (frame|aro|moldura)|no frame|frameless"))
+        {
+            r.Add("semframe");
+            s = Regex.Replace(s, @"without frame|sem (frame|aro|moldura)|no frame|frameless", " ");
+        }
+        if (Regex.IsMatch(s, @"\bframe\b|\bmoldura\b|com aro\b")) r.Add("frame");
+        if (Regex.IsMatch(s, @"service\s*pack|\(sp\)")) r.Add("sp");
+        if (Regex.IsMatch(s, @"refurbish|remaded|remade|recondicionad|\(ref\)")) r.Add("ref");
+        if (Regex.IsMatch(s, @"soft[\s-]?oled")) r.Add("softoled");
+        if (Regex.IsMatch(s, @"hard[\s-]?oled")) r.Add("hardoled");
+        if (Regex.IsMatch(s, @"\bincell\b|\bin-cell\b")) r.Add("incell");
+        return r;
     }
 
     private static readonly HashSet<string> Variantes = new(StringComparer.OrdinalIgnoreCase)
