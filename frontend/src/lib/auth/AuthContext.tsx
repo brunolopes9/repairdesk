@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import axios from 'axios';
 import { api } from '../api';
 import { clearAccessToken, setAccessToken } from './token';
+import { FalhaRenovacao, pedirRenovacao } from './refresh';
 import { definirEmpresaDoSeparador, ouvirTrocasDeEmpresa } from './empresaAtiva';
 import type { AuthResponse, ChangePasswordRequest, LoginRequest, UpdateMeRequest, UserInfo } from './types';
 
@@ -41,15 +41,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => ouvirTrocasDeEmpresa(), []);
 
   const bootstrap = useCallback(async () => {
-    try {
-      const { data } = await axios.post<AuthResponse>('/api/auth/refresh', null, {
-        withCredentials: true,
-        timeout: 15000,
-      });
-      setAuth(data);
-    } catch {
-      setAnon();
+    // 30/11: ao abrir a app durante um deploy, o servidor responde 502 uns segundos — espera e tenta de novo
+    // (até ~3 min) em vez de mostrar o login. Só uma sessão recusada pelo servidor vai para o login.
+    for (let ronda = 0; ronda < 3; ronda++) {
+      try {
+        setAuth(await pedirRenovacao());
+        return;
+      } catch (err) {
+        if (err instanceof FalhaRenovacao && err.sessaoInvalida) break;
+      }
     }
+    setAnon();
   }, [setAuth, setAnon]);
 
   useEffect(() => {

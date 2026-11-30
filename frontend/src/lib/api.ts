@@ -2,6 +2,7 @@ import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
 import { clearAccessToken, getAccessToken, setAccessToken } from './auth/token';
 import type { AuthResponse } from './auth/types';
 import { empresaDoSeparador, recarregarNaEmpresaAtual } from './auth/empresaAtiva';
+import { FalhaRenovacao, pedirRenovacao } from './auth/refresh';
 
 export const api = axios.create({
   baseURL: '/api',
@@ -20,10 +21,7 @@ api.interceptors.request.use((config) => {
 let refreshPromise: Promise<AuthResponse> | null = null;
 
 async function refresh(): Promise<AuthResponse> {
-  const { data } = await axios.post<AuthResponse>('/api/auth/refresh', null, {
-    withCredentials: true,
-    timeout: 15000,
-  });
+  const data = await pedirRenovacao();
   const anterior = empresaDoSeparador();
   if (anterior && data.user.tenantId !== anterior) {
     // Sprint 607: a sessão mudou de empresa noutro separador. Não repetir o pedido (podia gravar
@@ -63,6 +61,8 @@ api.interceptors.response.use(
       return api(original);
     } catch (refreshErr) {
       if (refreshErr instanceof Error && refreshErr.message === 'empresa_mudou') return Promise.reject(refreshErr);
+      // 30/11: servidor em baixo (deploy) ou sem rede — não é motivo para sair; o pedido falha e o próximo volta a tentar.
+      if (refreshErr instanceof FalhaRenovacao && !refreshErr.sessaoInvalida) return Promise.reject(err);
       clearAccessToken();
       window.dispatchEvent(new CustomEvent('auth:unauthorized'));
       return Promise.reject(refreshErr);
