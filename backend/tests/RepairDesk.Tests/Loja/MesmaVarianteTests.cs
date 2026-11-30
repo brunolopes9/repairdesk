@@ -26,6 +26,11 @@ public class MesmaVarianteTests
     [InlineData("Tampa traseira Samsung Galaxy S9 azul", "Back Cover Samsung Galaxy S9/G960 Blue", true)]
     [InlineData("Ecrã Samsung A16 5G azul / preto", "Samsung Galaxy A16 5G Display Black", true)]
     [InlineData("Tampa traseira iPhone 13", "iPhone 13 Back Glass Blue", true)]
+    // Tipo de peça: o ecrã não fica com a película do mesmo modelo.
+    [InlineData("Ecrã Huawei P Smart 2019 / 2020 com frame preto", "Vidro Temperado Hoco G5 Huawei P Smart 2019/2020 Preto", false)]
+    [InlineData("Película de vidro Samsung A15", "Samsung Galaxy A15 Tempered Glass", true)]
+    [InlineData("Tampa traseira Samsung A16 azul", "Samsung Galaxy A16 Battery Cover Blue", true)]
+    [InlineData("Bateria iPhone 13", "iPhone 13 Battery Cover Blue", false)]
     public void So_aceita_a_mesma_variante(string nome, string titulo, bool esperado)
         => FichaFornecedor.MesmaVariante(nome, titulo).Should().Be(esperado);
 

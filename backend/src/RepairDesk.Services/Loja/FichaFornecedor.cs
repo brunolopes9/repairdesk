@@ -502,6 +502,8 @@ public sealed partial class FichaFornecedor : IFichaFornecedor
         if (t.Except(n).Any(a => a != "semframe")) return false;
         if (n.Contains("frame") && t.Contains("semframe")) return false;
         if (n.Contains("sp") && !t.Contains("sp")) return false;
+        // O ecrã do P Smart vinha com a película Hoco G5 do mesmo modelo: o tipo de peça tem de ser o mesmo.
+        if (TipoDe(nome) is { } tn && TipoDe(titulo) is { } tt && tn != tt) return false;
         // A tampa azul do S9 vinha com as fotos da preta: com cor nos dois, tem de haver uma em comum.
         var cn = CoresDe(nome);
         var ct = CoresDe(titulo);
@@ -523,6 +525,22 @@ public sealed partial class FichaFornecedor : IFichaFornecedor
         ("cinzento", new Regex(@"\b(cinzent[oa]|gr[ae]y|grafite|graphite)\b")),
         ("meia-noite", new Regex(@"meia-noite|midnight")),
     ];
+
+    // A ordem importa: «screen protector» é película (não ecrã) e «battery cover» é tampa (não bateria).
+    private static readonly (string Tipo, Regex Re)[] TiposPecaPtEn =
+    [
+        ("pelicula", new Regex(@"pel[ií]cula|tempered\s+glass|vidro\s+temperado|screen\s+protector|protetor\s+de\s+ecr|hydrogel|\bvidro\b(?!\s+traseiro)")),
+        ("tampa", new Regex(@"\btampa\b|back\s*(?:cover|glass|housing)|battery\s+cover|vidro\s+traseiro|tapa\s+trasera")),
+        ("capa", new Regex(@"\bcapa\b|\bcase\b|\bfunda\b")),
+        ("bateria", new Regex(@"bateria|battery|bater[ií]a")),
+        ("ecra", new Regex(@"ecr[ãa]|display|\blcd\b|\boled\b|digitizer|\btouch\b|\bscreen\b|pantalla")),
+    ];
+
+    private static string? TipoDe(string texto)
+    {
+        var s = texto.ToLowerInvariant();
+        return TiposPecaPtEn.FirstOrDefault(t => t.Re.IsMatch(s)).Tipo;
+    }
 
     private static HashSet<string> CoresDe(string texto)
     {
