@@ -52,6 +52,9 @@ public sealed class TextoProdutoIa : ITextoProdutoIa
         sem jargão de vendas, sem exageros, sem emojis. Quando falas da loja, fala na 1.ª pessoa do singular («eu faço a montagem em Viseu»).
         Nunca escrevas o endereço do site nem links.
         Regras de verdade (as mais importantes):
+        - O TÍTULO é escrito/corrigido por mim e manda: se o título disser que peça é (ex.: «altifalante de chamadas (auricular)»),
+          descreve ESSA peça, mesmo que as especificações atuais, o nome na fatura ou a ficha do fornecedor digam outra coisa —
+          esses dados podem estar desatualizados ou ser genéricos. Reescreve as especificações de acordo com o título.
         - Usa só os factos que recebes. Nunca inventes números (mAh, W, resolução, polegadas, materiais) nem compatibilidades.
         - QUALIDADE: a única qualidade que podes afirmar é a da linha «Qualidade da peça». Se não vier, NÃO digas «original»,
           «Service Pack», «OEM», «Premium» nem «compatível» — omite a qualidade. «Com frame» não quer dizer original.
@@ -143,7 +146,7 @@ public sealed class TextoProdutoIa : ITextoProdutoIa
         if (!string.IsNullOrWhiteSpace(p.Modelo)) codigos.Add(p.Modelo);
         var ficha = codigos.Count + nomes.Count == 0 ? null : (await _ficha.ProcurarProdutoAsync(codigos, ct, nomes))?.TextoCompleto;
         // 30/11: o nome na fatura do fornecedor é a fonte da verdade da peça (qualidade, com/sem frame, cor).
-        var faturas = nomes.Count == 0 ? "" : "Nome na fatura do fornecedor (fonte da verdade): " + string.Join(" | ", nomes.Take(3)) + "\n\n";
+        var faturas = nomes.Count == 0 ? "" : "Nome na fatura do fornecedor (fonte da verdade da qualidade; o tipo de peça segue o título): " + string.Join(" | ", nomes.Take(3)) + "\n\n";
         return faturas + ficha;
     }
 
@@ -170,6 +173,8 @@ public sealed class TextoProdutoIa : ITextoProdutoIa
         L("RAM (GB)", p.RamGb);
         L("Armazenamento (GB)", p.ArmazenamentoGb);
         L("Preço (€)", p.Preco > 0 ? p.Preco.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture) : null);
+        // 1/12: as especificações atuais podem ser da versão anterior do texto (o título acabado de corrigir manda).
+        if ((p.Specs ?? []).Count > 0) sb.Append("Especificações atuais (podem estar desatualizadas — o título manda):\n");
         foreach (var s in p.Specs ?? []) L(s.Nome, s.Valor);
         if (!string.IsNullOrWhiteSpace(ficha)) sb.Append("\nFicha técnica oficial do fornecedor:\n").Append(ficha.Trim()).Append('\n');
         if (!string.IsNullOrWhiteSpace(p.Descricao)) sb.Append("\nDescrição atual (melhora-a, mantém os factos):\n").Append(p.Descricao.Trim()).Append('\n');
