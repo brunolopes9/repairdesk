@@ -390,12 +390,25 @@ public sealed class SupplierInvoiceImportService : ISupplierInvoiceImportService
     /// Sprint 164: upload foto papel + Claude Vision OCR. Bypassa parser tradicional
     /// porque imagens não têm texto extraível directo. Tudo passa pelo LLM Vision.
     /// </summary>
-    public async Task<SupplierInvoiceImportResult> IngestPhotoAsync(
+    public Task<SupplierInvoiceImportResult> IngestPhotoAsync(
         byte[] imageBytes,
         string fileName,
         string contentType,
         string? fornecedorHint,
         CancellationToken ct = default)
+        => LerFotoAsync(imageBytes, fileName, contentType, fornecedorHint, releituraForcada: null, ct);
+
+    /// <summary>
+    /// Lê uma foto de fatura pelo Claude Vision. <paramref name="releituraForcada"/> = «Ler outra vez» numa
+    /// importação que já é foto (03/12: antes ia para o extrator de PDF e falhava sempre).
+    /// </summary>
+    private async Task<SupplierInvoiceImportResult> LerFotoAsync(
+        byte[] imageBytes,
+        string fileName,
+        string contentType,
+        string? fornecedorHint,
+        SupplierInvoiceImport? releituraForcada,
+        CancellationToken ct)
     {
         if (_tenant.TenantId is not { } tenantId)
             throw new ForbiddenException("tenant_required", "Sem tenant no contexto.");
@@ -415,7 +428,8 @@ public sealed class SupplierInvoiceImportService : ISupplierInvoiceImportService
         var sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(imageBytes)).ToLowerInvariant();
         var existing = await _repo.FindBySha256Async(tenantId, sha256, ct);
         // 20/11: a mesma foto enviada outra vez depois de a leitura ter falhado (ex.: IA sem crédito) volta a ser lida.
-        var releitura = existing is { Status: SupplierInvoiceImportStatus.Failed, EmailFrom: FotoPapelOrigem } ? existing : null;
+        var releitura = releituraForcada
+            ?? (existing is { Status: SupplierInvoiceImportStatus.Failed, EmailFrom: FotoPapelOrigem } ? existing : null);
         if (existing is not null && releitura is null)
         {
             _logger.LogInformation("SupplierInvoice (photo) duplicate ignored: {Sha}", sha256);
@@ -550,6 +564,16 @@ public sealed class SupplierInvoiceImportService : ISupplierInvoiceImportService
     }
 
     private const string FotoPapelOrigem = "manual-upload-photo@repairdesk";
+
+    /// <summary>Tipo da imagem pela extensão guardada; null = não é foto (PDF).</summary>
+    private static string? MimeDeFoto(string? caminho) => Path.GetExtension(caminho ?? "").ToLowerInvariant() switch
+    {
+        ".jpg" or ".jpeg" => "image/jpeg",
+        ".png" => "image/png",
+        ".webp" => "image/webp",
+        ".gif" => "image/gif",
+        _ => null,
+    };
 
     /// <summary>Copia os dados lidos de uma foto (nova ou releitura) para a importação.</summary>
     private static void PreencherFoto(SupplierInvoiceImport alvo, SupplierInvoiceImport lido)
@@ -825,6 +849,16 @@ public sealed class SupplierInvoiceImportService : ISupplierInvoiceImportService
         if (entity.TenantId != tenantId) throw new ForbiddenException("cross_tenant", "Não autorizado.");
 
         var pdfBytes = await _storage.ReadAsync(entity.PdfRelativePath, ct);
+
+        // 03/12: «Ler outra vez» numa FOTO lê-a outra vez como imagem (o extrator de PDF falhava sempre nas fotos).
+        if (MimeDeFoto(entity.PdfRelativePath) is { } mime)
+        {
+            if (!_llmParser.IsConfigured)
+                throw new ValidationException("vision_not_configured", "A leitura de fotos precisa da IA configurada.");
+            var r = await LerFotoAsync(pdfBytes, Path.GetFileName(entity.PdfRelativePath), mime, entity.FornecedorNameRaw, entity, ct);
+            _logger.LogInformation("Reprocess (foto): id={Id} estado={Status}", entity.Id, r.Status);
+            return ToDto(entity);
+        }
 
         // Re-run parser + fingerprint + LLM (mesma lógica do IngestAsync sem o storage save).
         SupplierPdfParseResult? parsed = null;
