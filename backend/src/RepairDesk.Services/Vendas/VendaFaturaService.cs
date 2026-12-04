@@ -54,15 +54,17 @@ public class VendaFaturaService : IVendaFaturaService
     {
         string texto;
         using (var ms = new MemoryStream(pdf)) texto = PdfTextExtractor.Extract(ms, "fatura.pdf").Text ?? string.Empty;
-        if (!MoloniFaturaParser.Matches(texto))
-            throw new ValidationException("nao_e_fatura_moloni", "Este PDF não parece uma fatura emitida no Moloni.");
-        var lida = MoloniFaturaParser.Parse(texto)
-            ?? throw new ValidationException("fatura_ilegivel", "Não consegui ler o nº, a data, o cliente e as linhas desta fatura.");
-        return await ImportarLidaAsync(lida, pdf, ct);
+        // Moloni ou Portal das Finanças (quando o plano do Moloni chega ao limite de documentos).
+        var (lida, origem) = MoloniFaturaParser.Matches(texto) ? (MoloniFaturaParser.Parse(texto), "PDF do Moloni")
+            : AtFaturaParser.Matches(texto) ? (AtFaturaParser.Parse(texto), "Portal das Finanças")
+            : throw new ValidationException("nao_e_fatura_moloni", "Este PDF não parece uma fatura emitida no Moloni nem no Portal das Finanças.");
+        if (lida is null)
+            throw new ValidationException("fatura_ilegivel", "Não consegui ler o nº, a data, o cliente e as linhas desta fatura.");
+        return await ImportarLidaAsync(lida, pdf, ct, origem);
     }
 
     /// <summary>Cria/liga a venda a partir de uma fatura já lida (separado da leitura do PDF para os testes).</summary>
-    public async Task<VendaFaturaImportResult> ImportarLidaAsync(FaturaVendaLida lida, byte[] pdf, CancellationToken ct = default)
+    public async Task<VendaFaturaImportResult> ImportarLidaAsync(FaturaVendaLida lida, byte[] pdf, CancellationToken ct = default, string origem = "PDF do Moloni")
     {
         if (_tenant.TenantId is not { } tenantId)
             throw new ForbiddenException("tenant_required", "Sem tenant no contexto.");
@@ -87,7 +89,7 @@ public class VendaFaturaService : IVendaFaturaService
         var (linhas, avisoTotal) = Linhas(lida);
         var tipo = lida.Numero.Contains("REPARA", StringComparison.OrdinalIgnoreCase) && cliente is not null
             ? VendaTipo.Reparacao : VendaTipo.Servico;
-        var notas = $"Importada da fatura {lida.Numero} (PDF do Moloni)." + (lida.MotivoIsencao is { } m ? $" Isenção: {m}." : string.Empty);
+        var notas = $"Importada da fatura {lida.Numero} ({origem})." + (lida.MotivoIsencao is { } m ? $" Isenção: {m}." : string.Empty);
 
         var criada = await _vendaService.CreateAsync(new VendaWriteRequest(
             tipo, cliente?.Id, null, null, notas, linhas, VendaEstado.Entregue, PaymentMethod.Outro), ct);

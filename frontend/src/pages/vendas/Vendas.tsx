@@ -80,7 +80,7 @@ export default function Vendas() {
   const porFaturar = useQuery({ queryKey: ['vendas', 'fatura-count'], queryFn: () => vendasApi.list({ faturaPorRegistar: true, pageSize: 1 }) });
   const porPagar = useQuery({ queryKey: ['vendas', 'porpagar-count'], queryFn: () => vendasApi.list({ porPagar: true, pageSize: 1 }) });
 
-  // Sprint 565: faturas emitidas no Moloni entram pelo PDF (uma ou várias de cada vez).
+  // Sprint 565: faturas emitidas no Moloni (ou no Portal das Finanças) entram pelo PDF (uma ou várias de cada vez).
   const qc = useQueryClient();
   const isAdmin = useAuth().hasRole('Admin');
   const faturasRef = useRef<HTMLInputElement | null>(null);
@@ -131,7 +131,7 @@ export default function Vendas() {
               <>
                 <input ref={faturasRef} type="file" accept=".pdf,application/pdf" multiple className="hidden" onChange={(e) => importarFaturas(e.target.files)} />
                 <Button variant="secondary" leftIcon={<FileUp size={15} />} loading={aImportar} onClick={() => faturasRef.current?.click()}
-                  title="PDFs das faturas emitidas no Moloni — cada uma cria a venda (ou liga-se à que já tem esse nº)">
+                  title="PDFs das faturas emitidas no Moloni ou no Portal das Finanças — cada uma cria a venda (ou liga-se à que já tem esse nº)">
                   Importar faturas
                 </Button>
               </>
