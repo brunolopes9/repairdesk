@@ -2596,6 +2596,12 @@ namespace RepairDesk.DAL.Migrations
                     b.Property<Guid?>("ArtigoId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("BateriaNova")
+                        .HasColumnType("bit");
+
+                    b.Property<int?>("BateriaSaudePct")
+                        .HasColumnType("int");
+
                     b.Property<int>("Categoria")
                         .HasColumnType("int");
 
@@ -2645,6 +2651,10 @@ namespace RepairDesk.DAL.Migrations
 
                     b.Property<int>("Numero")
                         .HasColumnType("int");
+
+                    b.Property<string>("Oferta")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
 
                     b.Property<int>("Origem")
                         .HasColumnType("int");

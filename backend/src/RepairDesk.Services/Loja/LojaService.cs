@@ -42,7 +42,12 @@ public sealed record GuardarProdutoLojaRequest(
     /// <summary>18/11: com artigo ligado, mantém este preço em vez do do balcão (ex.: película sem aplicação).</summary>
     bool PrecoProprio = false,
     /// <summary>30/11: classificação da peça (chave de <see cref="QualidadePeca"/>, «nenhuma» = sem etiqueta). Null = automática.</summary>
-    string? Qualidade = null);
+    string? Qualidade = null,
+    /// <summary>10/12: saúde da bateria (%) e se foi trocada por nova — só segunda mão.</summary>
+    int? BateriaSaudePct = null,
+    bool BateriaNova = false,
+    /// <summary>10/12: oferta que acompanha o produto (ex.: «Capa preta»).</summary>
+    string? Oferta = null);
 
 public sealed record ImportarProdutosResultado(int Criados, int JaExistiam, IReadOnlyList<ProdutoLojaDto> Produtos);
 
@@ -60,7 +65,8 @@ public sealed record ProdutoLojaDto(
     decimal? PrecoAnterior = null, int? Unidades = null,
     Guid? ArtigoId = null, int? ArtigoNumero = null, string? ArtigoNome = null, bool PrecoProprio = false,
     /// <summary>30/11: a escolhida (null = automática) e a que o site mostra (a escolhida ou a detetada no nome da fatura).</summary>
-    string? Qualidade = null, string? QualidadeEfetiva = null);
+    string? Qualidade = null, string? QualidadeEfetiva = null,
+    int? BateriaSaudePct = null, bool BateriaNova = false, string? Oferta = null);
 
 /// <summary>Vista pública (gerador do site) — SEM custo nem margem.</summary>
 public sealed record CatalogoProdutoDto(
@@ -73,7 +79,9 @@ public sealed record CatalogoProdutoDto(
     /// <summary>Sprint 658: EAN-13 do fabricante (null = sem identificador).</summary>
     string? Gtin = null,
     /// <summary>30/11: classificação da peça para a etiqueta (chave e rótulo); null = sem etiqueta.</summary>
-    string? Qualidade = null, string? QualidadeRotulo = null);
+    string? Qualidade = null, string? QualidadeRotulo = null,
+    /// <summary>10/12: saúde da bateria (%), bateria nova e oferta (null/false = não mostra).</summary>
+    int? BateriaSaudePct = null, bool BateriaNova = false, string? Oferta = null);
 
 public sealed record CatalogoFotoDto(string Url, string? Alt);
 
@@ -354,6 +362,12 @@ public sealed class LojaService : ILojaService
             throw new ValidationException("fornecedor_sem_stock", "Produtos do fornecedor não estão na loja: usa «Por encomenda».");
         if (req.RamGb is < 0 or > 1024 || req.ArmazenamentoGb is < 0 or > 65536)
             throw new ValidationException("atributo_invalido", "Memória ou armazenamento com valor impossível.");
+        // 10/12: a saúde da bateria só faz sentido num equipamento em segunda mão (um novo está sempre a 100%).
+        var segundaMao = req.Estado is LojaEstado.Recondicionado or LojaEstado.Usado;
+        if (req.BateriaSaudePct is < 1 or > 100)
+            throw new ValidationException("bateria_invalida", "Saúde da bateria entre 1 e 100 %.");
+        if ((req.BateriaSaudePct is not null || req.BateriaNova) && !segundaMao)
+            throw new ValidationException("bateria_so_usados", "A saúde da bateria só se indica em recondicionados e usados.");
 
         var specs = (req.Specs ?? Array.Empty<SpecLoja>())
             .Select(s => new SpecLoja((s.Nome ?? "").Trim(), (s.Valor ?? "").Trim()))
@@ -393,6 +407,9 @@ public sealed class LojaService : ILojaService
         p.Cor = Corta(TrimOrNull(req.Cor), 40);
         p.RamGb = req.RamGb;
         p.ArmazenamentoGb = req.ArmazenamentoGb;
+        p.BateriaSaudePct = req.BateriaSaudePct;
+        p.BateriaNova = req.BateriaNova;
+        p.Oferta = Corta(TrimOrNull(req.Oferta), 80);
         p.Descricao = Corta(TrimOrNull(req.Descricao), 8000);
         p.SpecsJson = specs.Count == 0 ? null : JsonSerializer.Serialize(specs);
         p.Slug = slug;
@@ -471,7 +488,7 @@ public sealed class LojaService : ILojaService
             p.CreatedAt, p.UpdatedAt, p.PrecoAnteriorCents / 100m, p.Unidades,
             p.ArtigoId, p.ArtigoId is { } a && _ligados.TryGetValue(a, out var r) ? r.Numero : null,
             p.ArtigoId is { } a2 && _ligados.TryGetValue(a2, out var r2) ? r2.Nome : null, p.PrecoProprio,
-            p.Qualidade, QualidadeDe(p));
+            p.Qualidade, QualidadeDe(p), p.BateriaSaudePct, p.BateriaNova, p.Oferta);
     }
 
     /// <summary>30/11: a escolhida no editor ou, nas peças, a que o fornecedor escreveu (artigo ligado, senão o título).</summary>
@@ -489,7 +506,7 @@ public sealed class LojaService : ILojaService
         p.UpdatedAt ?? p.CreatedAt,
         p.PrecoAnteriorCents is { } ant && ant > p.PrecoCents ? ant / 100m : null, p.Unidades,
         p.ArtigoId is { } aid && _ligados.TryGetValue(aid, out var r) ? r.Gtin : null,
-        QualidadeDe(p), QualidadePeca.Rotulo(QualidadeDe(p)));
+        QualidadeDe(p), QualidadePeca.Rotulo(QualidadeDe(p)), p.BateriaSaudePct, p.BateriaNova, p.Oferta);
 
     private static string EstadoTexto(LojaEstado e) => e switch
     {

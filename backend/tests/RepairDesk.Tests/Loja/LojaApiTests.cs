@@ -48,6 +48,22 @@ public class LojaApiTests : IClassFixture<RepairDeskApiFactory>
     }
 
     [Fact]
+    public async Task Bateria_SoEmSegundaMao_EOfertaVaiParaOCatalogo()
+    {
+        var client = await Admin();
+        // 10/12: iPhone com bateria nova a 100 % e capa de oferta — guardado e devolvido.
+        var p = await Criar(client, Iphone("[LJ] iPhone 13 bateria nova") with { BateriaSaudePct = 100, BateriaNova = true, Oferta = "  Capa preta  " });
+        p.BateriaSaudePct.Should().Be(100);
+        p.BateriaNova.Should().BeTrue();
+        p.Oferta.Should().Be("Capa preta");
+        // Num equipamento novo não há «saúde da bateria» a mostrar.
+        (await client.PostAsJsonAsync("/api/loja/produtos", Portatil("Novo com bateria") with { BateriaSaudePct = 100 }))
+            .StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await client.PostAsJsonAsync("/api/loja/produtos", Iphone("[LJ] iPhone bateria 0") with { BateriaSaudePct = 0 }))
+            .StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Fact]
     public async Task RegrasLegais_GarantiaMinimaEMargemSoEmUsados()
     {
         var client = await Admin();

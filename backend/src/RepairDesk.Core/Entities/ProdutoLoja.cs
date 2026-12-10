@@ -56,6 +56,14 @@ public class ProdutoLoja : BaseEntity, ITenantEntity
     public int? RamGb { get; set; }
     public int? ArmazenamentoGb { get; set; }
 
+    /// <summary>10/12 (Bruno, como a iServices): saúde da bateria em % (capacidade máxima que o equipamento mostra).
+    /// Só equipamentos em segunda mão — null = não se mostra.</summary>
+    public int? BateriaSaudePct { get; set; }
+    /// <summary>10/12: a bateria foi trocada por uma nova antes da venda (aparece «Bateria nova» no site).</summary>
+    public bool BateriaNova { get; set; }
+    /// <summary>10/12: o que vai de oferta com o produto (ex.: «Capa preta») — etiqueta no cartão e linha na página.</summary>
+    public string? Oferta { get; set; }
+
     /// <summary>Descrição em Markdown simples.</summary>
     public string? Descricao { get; set; }
     /// <summary>Tabela de especificações: JSON [{"nome":"Processador","valor":"Ryzen 3 4300U"}].</summary>

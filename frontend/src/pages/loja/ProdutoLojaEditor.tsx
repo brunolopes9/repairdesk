@@ -43,6 +43,9 @@ function paraForm(p: ProdutoLoja): GuardarProdutoLoja {
     precoAnterior: p.precoAnterior ?? null, unidades: p.unidades ?? null, artigoId: p.artigoId ?? null,
     precoProprio: p.precoProprio ?? false,
     qualidade: p.qualidade ?? null,
+    bateriaSaudePct: p.bateriaSaudePct ?? null,
+    bateriaNova: p.bateriaNova ?? false,
+    oferta: p.oferta ?? null,
   };
 }
 
@@ -316,6 +319,8 @@ export default function ProdutoLojaEditor() {
       ...s,
       estado,
       grau: segundaMao(estado) ? s.grau : null,
+      bateriaSaudePct: segundaMao(estado) ? s.bateriaSaudePct : null,
+      bateriaNova: segundaMao(estado) ? s.bateriaNova : false,
       regimeIva: segundaMao(estado) ? s.regimeIva : LojaRegimeIva.Normal,
       garantiaMeses: Math.max(s.garantiaMeses, estado === LojaEstado.Usado ? 18 : 36),
     }));
@@ -396,6 +401,21 @@ export default function ProdutoLojaEditor() {
               </select>
             </Campo>
           )}
+          {segundaMao(f.estado) && (
+            <Campo label="Saúde da bateria (%)" hint="A «capacidade máxima» que o equipamento mostra. Aparece no cartão e na página do produto.">
+              <div className="flex items-center gap-3">
+                <input className={input} inputMode="numeric" value={f.bateriaSaudePct ?? ''} placeholder="ex.: 100"
+                  onChange={(e) => set('bateriaSaudePct', numOuNull(e.target.value))} />
+                <label className="flex shrink-0 items-center gap-1.5 text-sm">
+                  <input type="checkbox" checked={f.bateriaNova ?? false} onChange={(e) => set('bateriaNova', e.target.checked)} />
+                  Bateria nova
+                </label>
+              </div>
+            </Campo>
+          )}
+          <Campo label="Oferta" hint="O que vai de oferta com o produto (ex.: «Capa preta»). Aparece como etiqueta no site.">
+            <input className={input} value={f.oferta ?? ''} maxLength={80} placeholder="ex.: Capa preta" onChange={(e) => set('oferta', e.target.value || null)} />
+          </Campo>
           <Campo label="Garantia ao cliente (meses)" hint={`Mínimo legal: ${minimoGarantia} meses${f.estado === LojaEstado.Usado ? ' (com acordo expresso)' : ' — novos (mesmo de caixa aberta) e recondicionados'}.`}>
             <input className={input} inputMode="numeric" value={f.garantiaMeses} onChange={(e) => set('garantiaMeses', Number(e.target.value) || 0)} />
           </Campo>

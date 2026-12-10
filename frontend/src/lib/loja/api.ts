@@ -79,6 +79,10 @@ export interface ProdutoLoja {
   /** 30/11: classificação escolhida (null = automática) e a que o site mostra. */
   qualidade?: string | null;
   qualidadeEfetiva?: string | null;
+  /** 10/12: saúde da bateria (%), bateria nova e oferta (ex.: «Capa preta»). */
+  bateriaSaudePct?: number | null;
+  bateriaNova?: boolean;
+  oferta?: string | null;
 }
 
 /** 30/11: classificação da peça (etiqueta no site, como na Micro Wire). Igual a QualidadePeca.Todas no servidor. */
@@ -127,6 +131,11 @@ export interface GuardarProdutoLoja {
   precoProprio?: boolean;
   /** 30/11: classificação da peça; null = automática (o que diz a fatura), «nenhuma» = sem etiqueta. */
   qualidade?: string | null;
+  /** 10/12: só recondicionados/usados — saúde da bateria (%) e se foi trocada por nova. */
+  bateriaSaudePct?: number | null;
+  bateriaNova?: boolean;
+  /** 10/12: o que vai de oferta (etiqueta no site). */
+  oferta?: string | null;
 }
 
 interface UploadFotoTicket {
