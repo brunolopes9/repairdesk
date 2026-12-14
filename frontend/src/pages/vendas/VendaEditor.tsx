@@ -136,6 +136,24 @@ function linhasNoModo(v: Venda, semIva: boolean): LinhaForm[] {
   });
 }
 
+/**
+ * 14/12 (Bruno): desconto na fatura. Guarda-se um valor só (c/ IVA, cêntimos) e reparte-se pelas linhas faturadas
+ * na proporção do valor de cada uma — o resto dos arredondamentos vai para a linha maior. Cada linha leva o seu
+ * `descontoCents` (o Moloni mostra-o como desconto % da linha; o IVA calcula-se sobre o valor já descontado).
+ */
+function repartirDesconto(brutos: number[], elegivel: boolean[], descontoCents: number): number[] {
+  const total = brutos.reduce((s, b, i) => s + (elegivel[i] ? b : 0), 0);
+  const d = Math.min(Math.max(0, Math.round(descontoCents)), total);
+  if (d === 0 || total === 0) return brutos.map(() => 0);
+  const partes = brutos.map((b, i) => (elegivel[i] ? Math.floor((d * b) / total) : 0));
+  const resto = d - partes.reduce((s, p) => s + p, 0);
+  if (resto > 0) {
+    const maior = brutos.reduce((m, b, i) => (elegivel[i] && b > (m < 0 ? -1 : brutos[m]) ? i : m), -1);
+    partes[maior] = Math.min(brutos[maior], partes[maior] + resto);
+  }
+  return partes;
+}
+
 /** Serviços (sites, avenças) cotam-se sem IVA; balcão e reparações com IVA. */
 const semIvaPorDefeito = (t: VendaTipo) => t === VENDA_TIPO.Servico;
 
@@ -184,6 +202,11 @@ export default function VendaEditor() {
   const [adiant, setAdiant] = useState('');
   const [adiantFatura, setAdiantFatura] = useState('');
   const [linhas, setLinhas] = useState<LinhaForm[]>([]);
+  // 14/12: desconto na fatura (c/ IVA, cêntimos) — opção escondida, abre-se em «Fazer desconto».
+  const [descontoCents, setDescontoCents] = useState(0);
+  const [descontoAberto, setDescontoAberto] = useState(false);
+  const [descontoTxt, setDescontoTxt] = useState('');
+  const [descontoModo, setDescontoModo] = useState<'final' | 'valor'>('final');
   const [semIva, setSemIva] = useState(() => semIvaPorDefeito(tipoInicial));
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pagamento, setPagamento] = useState<PaymentMethod>(PAYMENT_METHOD.MBWay);
@@ -247,6 +270,7 @@ export default function VendaEditor() {
     setPrevisto(venda.previstoPara ? venda.previstoPara.slice(0, 10) : '');
     setAdiant(venda.adiantamentoCents ? (venda.adiantamentoCents / 100).toFixed(2).replace('.', ',') : '');
     setLinhas(linhasNoModo(venda, modoSemIva));
+    setDescontoCents(venda.items.reduce((s, i) => s + (i.descontoCents ?? 0), 0));
     setFatura(venda.invoiceNumber ?? '');
     if (venda.invoiceEmittedAt) setFaturaData(venda.invoiceEmittedAt.slice(0, 10));
   }, [venda]);
@@ -277,11 +301,20 @@ export default function VendaEditor() {
 
   const fechada = venda ? venda.estado === VENDA_ESTADO.Entregue || venda.estado === VENDA_ESTADO.Cancelada : false;
 
+  // Desconto de cada linha (cêntimos): reparte-se outra vez sempre que as linhas mudam — a fonte é o valor total.
+  const descontosLinha = useMemo(() => {
+    // Igual ao que vai no pedido (qtd × preço un. em cêntimos) — o servidor recusa desconto acima disso.
+    const brutos = linhas.map((l) => { const p = partesLinha(l, semIva); return p.qtd * Math.round(p.cobrado * 100); });
+    return repartirDesconto(brutos, linhas.map((l) => !l.porFora), descontoCents);
+  }, [linhas, semIva, descontoCents]);
+
   const contas = useMemo(() => {
-    const porLinha = linhas.map((l) => {
+    const porLinha = linhas.map((l, i) => {
       const p = partesLinha(l, semIva);
       const qtd = p.qtd;
-      const total = qtd * p.cobrado;
+      const bruto = qtd * p.cobrado;
+      const desconto = (descontosLinha[i] ?? 0) / 100;
+      const total = bruto - desconto;
       // Linha de serviço: o único custo é o «custo s/ fatura» (vazio = 0) — apagar o campo tem de se ver logo no lucro.
       const servico = !l.compraLinhaId && l.encomenda == null;
       const { custoUnit: custo, taxaCompra: taxa } = custoDaLinha(l);
@@ -290,14 +323,14 @@ export default function VendaEditor() {
       // 20/11 (Bruno): os portes da compra (divididos por igual) contam no custo; no lucro sai a parte sem IVA dedutível.
       const portes = l.compraLinhaId ? qtd * (l.portesUnit ?? 0) : 0;
       const portesSemIva = portes / (1 + (l.porFora ? 0 : taxa));
-      return { total, peca: !servico, ...pv, custo: pv.custo + portes, lucro: pv.lucro - portesSemIva, portes };
+      return { total, bruto, desconto, peca: !servico, ...pv, custo: pv.custo + portes, lucro: pv.lucro - portesSemIva, portes };
     });
-    const soma = (k: 'total' | 'ivaVenda' | 'ivaAPagar' | 'lucro') => porLinha.reduce((s, c) => s + c[k], 0);
+    const soma = (k: 'total' | 'bruto' | 'desconto' | 'ivaVenda' | 'ivaAPagar' | 'lucro') => porLinha.reduce((s, c) => s + c[k], 0);
     const custoPecas = porLinha.filter((c) => c.peca).reduce((s, c) => s + c.custo, 0);
     const custoComIva = porLinha.reduce((s, c) => s + c.custo, 0);
     const portes = porLinha.reduce((s, c) => s + c.portes, 0);
-    return { porLinha, custoPecas, custoComIva, portes, total: soma('total'), ivaVenda: soma('ivaVenda'), ivaAPagar: soma('ivaAPagar'), lucro: soma('lucro') };
-  }, [linhas, semIva]);
+    return { porLinha, custoPecas, custoComIva, portes, total: soma('total'), bruto: soma('bruto'), desconto: soma('desconto'), ivaVenda: soma('ivaVenda'), ivaAPagar: soma('ivaAPagar'), lucro: soma('lucro') };
+  }, [linhas, semIva, descontosLinha]);
 
   const reservado = useMemo(() => {
     const r: Record<string, number> = {};
@@ -315,12 +348,13 @@ export default function VendaEditor() {
       notas: notas.trim() || null,
       previstoPara: previsto ? new Date(`${previsto}T18:00:00`).toISOString() : null,
       adiantamentoCents: adiant.trim() ? Math.max(0, Math.round((parseDecimal(adiant) ?? 0) * 100)) : 0,
-      linhas: linhas.map((l) => ({
+      linhas: linhas.map((l, i) => ({
         id: l.id,
         compraLinhaId: l.compraLinhaId,
         descricao: l.descricao.trim() || null,
         quantidade: Number(l.quantidade) || 0,
         precoUnitarioCents: Math.round(partesLinha(l, semIva).cobrado * 100),
+        descontoCents: descontosLinha[i] ?? 0,
         ivaRate: l.porFora ? 0 : parseDecimal(l.iva) ?? IVA_NORMAL,
         custoSemFaturaCents: !l.compraLinhaId && l.encomenda == null && l.custoSemFatura.trim() !== ''
           ? Math.round((parseDecimal(l.custoSemFatura) ?? 0) * 100) : null,
@@ -499,6 +533,18 @@ export default function VendaEditor() {
     const taxa = (parseDecimal(alvoLinha.iva) ?? IVA_NORMAL) / 100;
     setLinha(alvoLinha.key, { preco: fmt2(semIva && !alvoLinha.porFora ? novoComIva / (1 + taxa) : novoComIva) });
     setTotalAlvo('');
+  }
+
+  function aplicarDesconto() {
+    const v = parseDecimal(descontoTxt);
+    if (v == null || v < 0) { toast.error('Valor inválido', 'Escreve um valor em euros, por exemplo 275 ou 15,50.'); return; }
+    const brutoCents = Math.round(contas.bruto * 100);
+    const d = descontoModo === 'final' ? brutoCents - Math.round(v * 100) : Math.round(v * 100);
+    if (d < 0) { toast.error('O total é maior do que a soma das linhas', `Sem desconto dá ${formatEur(contas.bruto)}. Para cobrar mais, sobe o preço da linha.`); return; }
+    if (d > brutoCents) { toast.error('Desconto maior do que o total', `O máximo é ${formatEur(contas.bruto)}.`); return; }
+    setDescontoCents(d);
+    setDescontoTxt('');
+    setDescontoAberto(false);
   }
 
   function setLinha(key: string, patch: Partial<LinhaForm>) {
@@ -899,15 +945,18 @@ export default function VendaEditor() {
                       </td>
                       <td className="py-1 font-medium tabular-nums sm:py-2 sm:pr-2 sm:text-right"><span className="mb-1 block text-[11px] text-zinc-500 sm:hidden">Venda c/ IVA</span>
                         <input aria-label="Total da linha com IVA" inputMode="decimal" disabled={fechada}
-                          value={totEdit[l.key] ?? fmt2(c.total)}
+                          value={totEdit[l.key] ?? fmt2(c.bruto)}
                           onChange={(e) => escreverTotal(l, e.target.value)}
                           onBlur={() => setTotEdit((t) => { const n = { ...t }; delete n[l.key]; return n; })}
                           className={`${inputCls} text-right font-semibold`} />
                         {(() => {
                           const q = Math.max(1, Number(l.quantidade) || 1);
-                          const unitCom = c.total / q;
+                          const unitCom = c.bruto / q;
                           const unitSem = unitCom / (1 + (parseDecimal(l.iva) ?? IVA_NORMAL) / 100);
-                          return <span className="mt-1 block text-[11px] font-normal text-zinc-500">{q > 1 ? `venda un. ${fmt2(unitCom)} · ` : ''}{fmt2(unitSem)} s/ IVA</span>;
+                          return <>
+                            <span className="mt-1 block text-[11px] font-normal text-zinc-500">{q > 1 ? `venda un. ${fmt2(unitCom)} · ` : ''}{fmt2(unitSem)} s/ IVA</span>
+                            {c.desconto > 0 && <span className="block text-[11px] font-normal text-amber-700 dark:text-amber-400">−{fmt2(c.desconto)} desconto → {fmt2(c.total)}</span>}
+                          </>;
                         })()}
                       </td>
                       <td className="py-1 tabular-nums sm:py-2 sm:pr-2 sm:pt-4 sm:text-right"><span className="mb-1 block text-[11px] text-zinc-500 sm:hidden">IVA ao Estado</span>{formatEur(c.ivaAPagar)}</td>
@@ -945,7 +994,47 @@ export default function VendaEditor() {
             <p className="w-full text-[11px] text-brand-800/80 dark:text-brand-200/80">Escreves o total que combinaste com o cliente (com IVA): a mão de obra acerta-se sozinha, as peças do stock mantêm o preço, e o IVA e o lucro recalculam-se.</p>
           </div>
         )}
+        {!fechada && linhas.length > 0 && (
+          <div className="mt-2 ml-auto max-w-sm text-right">
+            {!descontoAberto ? (
+              <button type="button" className="text-xs text-zinc-500 underline-offset-2 hover:text-zinc-800 hover:underline dark:hover:text-zinc-200"
+                onClick={() => { setDescontoAberto(true); setDescontoTxt(''); }}>
+                {descontoCents > 0 ? `Desconto ${formatEur(contas.desconto)} — alterar` : 'Fazer desconto na fatura'}
+              </button>
+            ) : (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-left dark:border-amber-900 dark:bg-amber-950/30">
+                <div className="mb-2 inline-flex rounded-lg border border-amber-300 p-0.5 text-xs dark:border-amber-800" role="radiogroup" aria-label="Como dar o desconto">
+                  {([['final', 'Total a cobrar'], ['valor', 'Valor do desconto']] as const).map(([m, t]) => (
+                    <button key={m} type="button" role="radio" aria-checked={descontoModo === m} onClick={() => setDescontoModo(m)}
+                      className={`rounded-md px-2 py-1 font-medium ${descontoModo === m ? 'bg-amber-600 text-white' : 'text-amber-900 dark:text-amber-200'}`}>{t}</button>
+                  ))}
+                </div>
+                <div className="flex items-end gap-2">
+                  <label className="min-w-0 flex-1 text-xs font-semibold text-amber-900 dark:text-amber-100">
+                    {descontoModo === 'final' ? 'Quanto cobras (c/ IVA, €)' : 'Desconto (c/ IVA, €)'}
+                    <input inputMode="decimal" autoFocus value={descontoTxt} onChange={(e) => setDescontoTxt(e.target.value)}
+                      placeholder={descontoModo === 'final' ? formatEur(contas.bruto) : '0,00'}
+                      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); aplicarDesconto(); } if (e.key === 'Escape') setDescontoAberto(false); }}
+                      className={`${inputCls} mt-1`} aria-label={descontoModo === 'final' ? 'Total a cobrar com desconto' : 'Valor do desconto'} />
+                  </label>
+                  <Button type="button" size="sm" onClick={aplicarDesconto} disabled={!descontoTxt.trim()}>Aplicar</Button>
+                </div>
+                <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-amber-900/80 dark:text-amber-200/80">
+                  <span>Sem desconto: {formatEur(contas.bruto)}. Vai na fatura como desconto, repartido pelas linhas.</span>
+                  <span className="flex shrink-0 gap-2">
+                    {descontoCents > 0 && <button type="button" className="font-semibold text-rose-700 hover:underline" onClick={() => { setDescontoCents(0); setDescontoAberto(false); }}>Tirar</button>}
+                    <button type="button" className="hover:underline" onClick={() => setDescontoAberto(false)}>Fechar</button>
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         <dl className="mt-3 ml-auto grid max-w-xs grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm tabular-nums">
+          {contas.desconto > 0 && <>
+            <dt className="text-zinc-500">Subtotal (c/ IVA)</dt><dd className="text-right">{formatEur(contas.bruto)}</dd>
+            <dt className="text-amber-700 dark:text-amber-400">Desconto</dt><dd className="text-right text-amber-700 dark:text-amber-400">−{formatEur(contas.desconto)}</dd>
+          </>}
           <dt className="font-medium">Total a cobrar (c/ IVA)</dt><dd className="text-right text-lg font-semibold">{formatEur(contas.total)}</dd>
           <dt className="text-zinc-500">Total sem IVA</dt><dd className="text-right">{formatEur(contas.total - contas.ivaVenda)}</dd>
           {/* 22/11 (Bruno): IVA e IVA a entregar sempre os dois; o custo já leva os portes repartidos pelos produtos. */}

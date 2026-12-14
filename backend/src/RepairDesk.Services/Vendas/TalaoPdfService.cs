@@ -64,9 +64,13 @@ public class TalaoPdfService : ITalaoPdfService
                     col.Item().Row(r =>
                     {
                         r.RelativeItem().Text($"{i.Quantidade} × {Eur(i.PrecoUnitarioCents)}  (IVA {i.IvaRate.ToString("0.#", pt)}%)").FontSize(7);
-                        r.AutoItem().Text(Eur(i.TotalCents + i.PorForaCents));
+                        r.AutoItem().Text(Eur(i.Quantidade * i.PrecoUnitarioCents + i.PorForaCents));
                     });
                 }
+                // 14/12 (Bruno): desconto na fatura — aparece em separado, como no Moloni.
+                var desconto = venda.Items.Sum(i => i.DescontoCents);
+                if (desconto > 0)
+                    col.Item().Row(r => { r.RelativeItem().Text("Desconto").FontSize(8); r.AutoItem().Text($"−{Eur(desconto)}").FontSize(8); });
                 col.Item().PaddingVertical(2).LineHorizontal(0.5f);
                 col.Item().Row(r => { r.RelativeItem().Text("TOTAL").Bold().FontSize(11); r.AutoItem().Text(Eur(venda.TotalCents)).Bold().FontSize(11); });
                 col.Item().Row(r => { r.RelativeItem().Text("IVA incluído").FontSize(7); r.AutoItem().Text(Eur(venda.IvaCents)).FontSize(7); });
