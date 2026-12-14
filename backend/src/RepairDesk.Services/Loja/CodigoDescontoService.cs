@@ -172,7 +172,8 @@ public sealed class CodigoDescontoService : ICodigoDescontoService
         return res;
     }
 
-    public static string Descricao(CodigoDesconto c) => c.Percentagem ? $"{c.Valor} % de desconto" : $"{c.Valor / 100m:0.00} € de desconto";
+    public static string Descricao(CodigoDesconto c) => c.Percentagem ? $"{c.Valor} % de desconto"
+        : (c.Valor / 100m).ToString("0.00", System.Globalization.CultureInfo.GetCultureInfo("pt-PT")) + " € de desconto";
 
     private static DateOnly Hoje() => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, RotinaCalendario.Lisboa));
 
