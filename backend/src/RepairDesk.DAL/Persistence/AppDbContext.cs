@@ -54,6 +54,7 @@ public class AppDbContext : IdentityDbContext<AppUser, AppRole, Guid>
     public DbSet<ClienteLoja> ClientesLoja => Set<ClienteLoja>();
     public DbSet<ClienteLojaSessao> ClientesLojaSessoes => Set<ClienteLojaSessao>();
     public DbSet<SubscritorNewsletter> SubscritoresNewsletter => Set<SubscritorNewsletter>();
+    public DbSet<CodigoDesconto> CodigosDesconto => Set<CodigoDesconto>();
     public DbSet<AlertaStockLoja> AlertasStockLoja => Set<AlertaStockLoja>();
     public DbSet<EventoSite> EventosSite => Set<EventoSite>();
     public DbSet<ItemParaEncomendar> ItensParaEncomendar => Set<ItemParaEncomendar>();

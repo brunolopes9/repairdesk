@@ -30,6 +30,9 @@ public class EncomendaLojaConfiguration : IEntityTypeConfiguration<EncomendaLoja
         builder.Property(x => x.PagamentoPedidoId).HasMaxLength(64);
         builder.Property(x => x.MbEntidade).HasMaxLength(10);
         builder.Property(x => x.MbReferencia).HasMaxLength(20);
+        builder.Property(x => x.CodigoDesconto).HasMaxLength(40);
+        builder.Property(x => x.TokenCifrado).HasMaxLength(400);
+        builder.HasIndex(x => x.CodigoDescontoId).HasFilter("[CodigoDescontoId] IS NOT NULL");
         builder.HasIndex(x => new { x.TenantId, x.Numero }).IsUnique();
         builder.HasIndex(x => x.Referencia).IsUnique();
         builder.HasIndex(x => x.StripeSessionId).IsUnique().HasFilter("[StripeSessionId] IS NOT NULL");
@@ -48,5 +51,17 @@ public class EncomendaLojaLinhaConfiguration : IEntityTypeConfiguration<Encomend
         builder.Property(x => x.Slug).HasMaxLength(120).IsRequired();
         builder.Property(x => x.Titulo).HasMaxLength(160).IsRequired();
         builder.HasIndex(x => x.EncomendaId);
+    }
+}
+
+public class CodigoDescontoConfiguration : IEntityTypeConfiguration<CodigoDesconto>
+{
+    public void Configure(EntityTypeBuilder<CodigoDesconto> builder)
+    {
+        builder.ToTable("CodigosDesconto");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Codigo).HasMaxLength(40).IsRequired();
+        builder.Property(x => x.Nota).HasMaxLength(200);
+        builder.HasIndex(x => new { x.TenantId, x.Codigo }).IsUnique();
     }
 }

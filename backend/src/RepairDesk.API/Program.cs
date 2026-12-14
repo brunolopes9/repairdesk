@@ -377,6 +377,8 @@ try
         builder.Services.AddScoped<RepairDesk.Services.Loja.IStripeCheckout, RepairDesk.Services.Loja.PagamentoLojaRouter>();
     builder.Services.AddScoped<IEncomendaLojaRepository, RepairDesk.DAL.Persistence.EncomendaLojaRepository>();
     builder.Services.AddScoped<RepairDesk.Services.Loja.IEncomendaLojaService, RepairDesk.Services.Loja.EncomendaLojaService>();
+    builder.Services.AddScoped<ICodigoDescontoRepository, RepairDesk.DAL.Persistence.CodigoDescontoRepository>();
+    builder.Services.AddScoped<RepairDesk.Services.Loja.ICodigoDescontoService, RepairDesk.Services.Loja.CodigoDescontoService>();
     // Sprint 659: contas de cliente da loja.
     builder.Services.AddScoped<IClienteLojaRepository, RepairDesk.DAL.Persistence.ClienteLojaRepository>();
     builder.Services.AddScoped<RepairDesk.Services.Loja.IContaLojaService, RepairDesk.Services.Loja.ContaLojaService>();
@@ -552,6 +554,20 @@ try
             {
                 PermitLimit = 60,
                 Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+        });
+        // 14/12: códigos de desconto do carrinho — chega para enganos ao escrever, trava quem tenta adivinhar.
+        opt.AddPolicy("loja-desconto", ctx =>
+        {
+            if (disablePublicPortalRateLimit)
+                return RateLimitPartition.GetNoLimiter("loja-desconto");
+            var key = ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 20,
+                Window = TimeSpan.FromMinutes(15),
                 QueueLimit = 0,
                 AutoReplenishment = true
             });

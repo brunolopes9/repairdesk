@@ -41,6 +41,7 @@ const Financas = lazy(() => import('./pages/financas/Financas'));
 const ProdutoLojaEditor = lazy(() => import('./pages/loja/ProdutoLojaEditor'));
 const EncomendasLoja = lazy(() => import('./pages/loja/Encomendas'));
 const NewsletterLoja = lazy(() => import('./pages/loja/Newsletter'));
+const DescontosLoja = lazy(() => import('./pages/loja/Descontos'));
 const VisitasLoja = lazy(() => import('./pages/loja/Visitas'));
 const FaturasRecebidas = lazy(() => import('./pages/faturas/FaturasRecebidas'));
 const Definicoes = lazy(() => import('./pages/definicoes/Definicoes'));
@@ -188,6 +189,7 @@ export default function App() {
               <Route path="/loja" element={<Loja />} />
               <Route path="/loja/encomendas" element={<EncomendasLoja />} />
               <Route path="/loja/newsletter" element={<NewsletterLoja />} />
+              <Route path="/loja/descontos" element={<DescontosLoja />} />
               <Route path="/loja/visitas" element={<VisitasLoja />} />
               <Route path="/faturas" element={<FaturasRecebidas />} />
               <Route path="/loja/:id" element={<ProdutoLojaEditor />} />

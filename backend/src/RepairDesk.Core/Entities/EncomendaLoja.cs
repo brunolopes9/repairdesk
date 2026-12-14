@@ -16,6 +16,9 @@ public class EncomendaLoja : BaseEntity, ITenantEntity
     public required string Referencia { get; set; }
     /// <summary>SHA-256 do token secreto do link de seguimento (o token em claro só existe no link do cliente).</summary>
     public required string TokenHash { get; set; }
+    /// <summary>14/12: o mesmo token, cifrado (ISecretProtector) — para os emails seguintes levarem o link de seguimento.
+    /// Null nas encomendas antigas.</summary>
+    public string? TokenCifrado { get; set; }
 
     public EncomendaLojaEstado Estado { get; set; }
 
@@ -30,7 +33,13 @@ public class EncomendaLoja : BaseEntity, ITenantEntity
 
     public required string Transportadora { get; set; }
     public long PortesCents { get; set; }
+    /// <summary>Soma dos produtos ANTES do desconto.</summary>
     public long SubtotalCents { get; set; }
+    /// <summary>14/12: desconto do código (só nos produtos). Total = Subtotal − Desconto + Portes.</summary>
+    public long DescontoCents { get; set; }
+    public Guid? CodigoDescontoId { get; set; }
+    /// <summary>Texto do código usado (fica mesmo que o código seja apagado).</summary>
+    public string? CodigoDesconto { get; set; }
     public long TotalCents { get; set; }
 
     public string? StripeSessionId { get; set; }
@@ -58,6 +67,9 @@ public class EncomendaLoja : BaseEntity, ITenantEntity
     /// <summary>Pago mas a venda não foi criada (ex.: vendido ao balcão entretanto) — o dono tem de resolver/reembolsar.</summary>
     public string? Problema { get; set; }
 
+    /// <summary>14/12: fatura emitida (fica na venda) e enviada ao cliente por email.</summary>
+    public DateTime? FaturaEnviadaEm { get; set; }
+
     public List<EncomendaLojaLinha> Linhas { get; set; } = new();
 }
 
@@ -72,4 +84,6 @@ public class EncomendaLojaLinha : BaseEntity, ITenantEntity
     public required string Titulo { get; set; }
     public int Quantidade { get; set; }
     public long PrecoUnitarioCents { get; set; }
+    /// <summary>14/12: parte do desconto do código nesta linha (total da linha, cêntimos).</summary>
+    public long DescontoCents { get; set; }
 }

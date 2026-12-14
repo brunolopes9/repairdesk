@@ -96,6 +96,56 @@ public class EncomendasLojaTests : IClassFixture<RepairDeskApiFactory>
     }
 
     [Fact]
+    public async Task CodigoDesconto_UsoUnico_DescontaNasLinhasNaVenda_ENaoServeDuasVezes()
+    {
+        var admin = await Admin();
+        var (produto, _) = await ProdutoComStock(admin, stock: 3, precoCents: 5000);
+        var slug = await IntakeSlug(admin);
+        var anon = _app.CreateClient();
+        var codigo = "TESTE8" + Guid.NewGuid().ToString("N")[..4].ToUpperInvariant();
+
+        var c = await Ok<CodigoDescontoDto>(await admin.PostAsJsonAsync("/api/loja/descontos",
+            new CodigoDescontoWriteRequest(codigo.ToLowerInvariant(), false, 8m, 1, null, null, "teste")));
+        c.Codigo.Should().Be(codigo, "o código guarda-se em maiúsculas");
+
+        // O carrinho valida (preço do servidor) e um código errado dá mensagem clara.
+        var v = await Ok<ValidarCodigoResultado>(await anon.PostAsJsonAsync($"/api/public/loja/{slug}/desconto",
+            new ValidarCodigoRequest($" {codigo.ToLowerInvariant()} ", [new CheckoutLinhaRequest(produto.Slug, 2)])));
+        v.Desconto.Should().Be(8m);
+        v.Subtotal.Should().Be(100m);
+        (await anon.PostAsJsonAsync($"/api/public/loja/{slug}/desconto",
+            new ValidarCodigoRequest("NAOEXISTE", [new CheckoutLinhaRequest(produto.Slug, 1)]))).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+
+        // Checkout com código: o pagamento cobra 100 − 8 + 4,90.
+        var resp = await anon.PostAsJsonAsync($"/api/public/loja/{slug}/checkout", Pedido(produto.Slug, 2) with { CodigoDesconto = codigo });
+        resp.StatusCode.Should().Be(HttpStatusCode.OK, await resp.Content.ReadAsStringAsync());
+        var r = (await resp.Content.ReadFromJsonAsync<CheckoutResultado>())!;
+        var stripe = _app.Services.GetRequiredService<StripeFalso>();
+        stripe.Pedidos.Single(p => p.Referencia == r.Referencia).Linhas.Sum(l => l.PrecoUnitarioCents * l.Quantidade).Should().Be(9690);
+
+        // Ainda não pago: o código continua livre (um pagamento abandonado não o gasta).
+        (await anon.PostAsJsonAsync($"/api/public/loja/{slug}/desconto",
+            new ValidarCodigoRequest(codigo, [new CheckoutLinhaRequest(produto.Slug, 1)]))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await Webhook(anon, Evento("checkout.session.completed", stripe.SessaoDe(r.Referencia), "paid"))).StatusCode.Should().Be(HttpStatusCode.OK);
+        var enc = (await admin.GetFromJsonAsync<List<EncomendaLojaDto>>("/api/loja/encomendas"))!.Single(x => x.Referencia == r.Referencia);
+        enc.Desconto.Should().Be(8m);
+        enc.CodigoDesconto.Should().Be(codigo);
+        enc.Total.Should().Be(96.90m);
+        var venda = (await admin.GetFromJsonAsync<VendaDto>($"/api/vendas/{enc.VendaId}"))!;
+        venda.TotalCents.Should().Be(9690, "a venda (e a fatura) ficam com o desconto nas linhas");
+        venda.Items.Sum(i => i.DescontoCents).Should().Be(800);
+
+        // Uso único: depois de pago já não serve.
+        var outra = await anon.PostAsJsonAsync($"/api/public/loja/{slug}/checkout", Pedido(produto.Slug, 1) with { CodigoDesconto = codigo });
+        outra.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+        (await outra.Content.ReadAsStringAsync()).Should().Contain("já foi utilizado");
+        var lista = (await admin.GetFromJsonAsync<List<CodigoDescontoDto>>("/api/loja/descontos"))!;
+        lista.Single(x => x.Codigo == codigo).Estado.Should().Be("Usado");
+        (await admin.DeleteAsync($"/api/loja/descontos/{c.Id}")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+    }
+
+    [Fact]
     public async Task Seguimento_PrecisaDoToken_EWebhookSemAssinaturaERecusado()
     {
         var admin = await Admin();

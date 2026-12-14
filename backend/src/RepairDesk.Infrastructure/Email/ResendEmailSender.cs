@@ -26,6 +26,16 @@ public sealed class ResendEmailSender : IEmailSender
 
     public bool IsConfigured => _options.IsConfigured;
 
+    /// <summary>«Mender &lt;no-reply@x&gt;» + «LopesTech» → «LopesTech &lt;no-reply@x&gt;».</summary>
+    public static string Remetente(string configurado, string? nome)
+    {
+        if (string.IsNullOrWhiteSpace(nome)) return configurado;
+        var i = configurado.IndexOf('<');
+        var endereco = i >= 0 ? configurado[(i + 1)..].TrimEnd('>', ' ') : configurado.Trim();
+        var limpo = new string(nome.Where(c => c is not ('<' or '>' or '"' or '\r' or '\n')).ToArray()).Trim();
+        return $"{limpo} <{endereco}>";
+    }
+
     public async Task SendAsync(EmailMessage message, CancellationToken ct = default)
     {
         if (!IsConfigured)
@@ -36,14 +46,18 @@ public sealed class ResendEmailSender : IEmailSender
 
         using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint)
         {
-            Content = JsonContent.Create(new
+            Content = JsonContent.Create(new Dictionary<string, object?>
             {
-                from = _options.From,
-                to = new[] { message.To },
-                subject = message.Subject,
-                html = message.Html,
-                text = message.Text,
-            }),
+                ["from"] = Remetente(_options.From, message.NomeRemetente),
+                ["to"] = new[] { message.To },
+                ["subject"] = message.Subject,
+                ["html"] = message.Html,
+                ["text"] = message.Text,
+                ["reply_to"] = string.IsNullOrWhiteSpace(message.ResponderPara) ? null : message.ResponderPara,
+                ["attachments"] = message.Anexos is { Count: > 0 } a
+                    ? a.Select(x => new { filename = x.Nome, content = Convert.ToBase64String(x.Conteudo) }).ToArray()
+                    : null,
+            }.Where(kv => kv.Value is not null).ToDictionary(kv => kv.Key, kv => kv.Value)),
         };
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ResendApiKey);
 

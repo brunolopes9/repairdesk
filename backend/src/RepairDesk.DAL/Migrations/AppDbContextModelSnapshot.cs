@@ -1234,6 +1234,65 @@ namespace RepairDesk.DAL.Migrations
                     b.ToTable("ClienteTagAssignments");
                 });
 
+            modelBuilder.Entity("RepairDesk.Core.Entities.CodigoDesconto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Ativo")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Codigo")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<long?>("MinimoCents")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("Nota")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<bool>("Percentagem")
+                        .HasColumnType("bit");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int?>("UtilizacoesMax")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly?>("ValidoAte")
+                        .HasColumnType("date");
+
+                    b.Property<long>("Valor")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "Codigo")
+                        .IsUnique();
+
+                    b.ToTable("CodigosDesconto", (string)null);
+                });
+
             modelBuilder.Entity("RepairDesk.Core.Entities.CompraDocumento", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1834,6 +1893,13 @@ namespace RepairDesk.DAL.Migrations
                     b.Property<Guid?>("ClienteLojaId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("CodigoDesconto")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<Guid?>("CodigoDescontoId")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("CodigoPostal")
                         .IsRequired()
                         .HasMaxLength(10)
@@ -1844,6 +1910,9 @@ namespace RepairDesk.DAL.Migrations
 
                     b.Property<Guid?>("CreatedBy")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("DescontoCents")
+                        .HasColumnType("bigint");
 
                     b.Property<string>("Email")
                         .IsRequired()
@@ -1858,6 +1927,9 @@ namespace RepairDesk.DAL.Migrations
 
                     b.Property<int>("Estado")
                         .HasColumnType("int");
+
+                    b.Property<DateTime?>("FaturaEnviadaEm")
+                        .HasColumnType("datetime2");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
@@ -1945,6 +2017,10 @@ namespace RepairDesk.DAL.Migrations
                     b.Property<Guid>("TenantId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("TokenCifrado")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
                     b.Property<string>("TokenHash")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -1971,6 +2047,9 @@ namespace RepairDesk.DAL.Migrations
 
                     b.HasIndex("ClienteLojaId")
                         .HasFilter("[ClienteLojaId] IS NOT NULL");
+
+                    b.HasIndex("CodigoDescontoId")
+                        .HasFilter("[CodigoDescontoId] IS NOT NULL");
 
                     b.HasIndex("Referencia")
                         .IsUnique();
@@ -2001,6 +2080,9 @@ namespace RepairDesk.DAL.Migrations
 
                     b.Property<Guid?>("CreatedBy")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<long>("DescontoCents")
+                        .HasColumnType("bigint");
 
                     b.Property<Guid>("EncomendaId")
                         .HasColumnType("uniqueidentifier");

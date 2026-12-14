@@ -1,12 +1,14 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, PackageCheck, Truck } from 'lucide-react';
+import { AlertTriangle, FileText, Mail, PackageCheck, Send, Truck } from 'lucide-react';
 import { Button, EmptyState, PageHeader, SkeletonTable } from '../../components/ui';
 import { useConfirm } from '../../components/ConfirmDialog';
 import { apiErrorMessage } from '../../lib/errors';
 import { toast } from '../../lib/toast';
 import { euro } from '../../lib/loja/api';
+import { openPdfInNewTab } from '../../lib/downloadPdf';
+import { moloniApi } from '../../lib/moloni/api';
 import { ENCOMENDA_ESTADO_LABEL, EncomendaEstado, encomendasApi, type Encomenda } from '../../lib/loja/encomendas';
 
 const COR: Record<EncomendaEstado, string> = {
@@ -31,7 +33,13 @@ export default function Encomendas() {
       <PageHeader
         title="Encomendas da loja"
         description={porTratar > 0 ? `${porTratar} por enviar.` : 'Encomendas pagas em lopestech.pt/loja.'}
-        actions={<Link to="/loja" className="text-sm font-medium text-brand-600 hover:underline">Produtos</Link>}
+        actions={(
+          <div className="flex flex-wrap items-center gap-3">
+            <EmailsTeste />
+            <Link to="/loja/descontos" className="text-sm font-medium text-brand-600 hover:underline">Códigos de desconto</Link>
+            <Link to="/loja" className="text-sm font-medium text-brand-600 hover:underline">Produtos</Link>
+          </div>
+        )}
       />
       <label className="flex items-center gap-2 text-sm text-zinc-600">
         <input type="checkbox" checked={todas} onChange={(e) => setTodas(e.target.checked)} />
@@ -45,6 +53,82 @@ export default function Encomendas() {
         <EmptyState icon={PackageCheck} title="Sem encomendas" description="Quando alguém pagar no site, aparece aqui e recebes um aviso." />
       ) : (
         <ul className="space-y-3">{itens.map((e) => <Cartao key={e.id} e={e} />)}</ul>
+      )}
+    </div>
+  );
+}
+
+/** 14/12: manda ao dono os emails que o cliente recebe (com dados de exemplo) para ver como ficam. */
+function EmailsTeste() {
+  const [aberto, setAberto] = useState(false);
+  const [para, setPara] = useState('contacto@lopestech.pt');
+  const enviar = useMutation({
+    mutationFn: () => encomendasApi.emailsTeste(para.trim() || null),
+    onSuccess: (r) => { toast.success(`${r.enviados} emails de teste enviados`, `Para ${r.para}`); setAberto(false); },
+    onError: (err) => toast.fromError(err, 'Não foi possível enviar os emails de teste.'),
+  });
+  if (!aberto) return <Button variant="ghost" leftIcon={<Mail size={15} />} onClick={() => setAberto(true)}>Ver emails do cliente</Button>;
+  return (
+    <form className="flex flex-wrap items-center gap-2" onSubmit={(ev) => { ev.preventDefault(); enviar.mutate(); }}>
+      <input type="email" className="min-h-10 w-60 rounded-lg border border-zinc-200 px-3 text-sm dark:border-zinc-700 dark:bg-zinc-950"
+        value={para} onChange={(ev) => setPara(ev.target.value)} aria-label="Enviar os emails de teste para" />
+      <Button type="submit" leftIcon={<Send size={15} />} loading={enviar.isPending}>Enviar testes</Button>
+      <Button variant="ghost" onClick={() => setAberto(false)}>Fechar</Button>
+    </form>
+  );
+}
+
+/** 14/12: fatura da encomenda — emitir (Moloni, com nome/NIF/morada/desconto), rever o PDF e só depois enviar. */
+function Fatura({ e }: { e: Encomenda }) {
+  const qc = useQueryClient();
+  const confirm = useConfirm();
+  const apos = (msg: string) => (r: Encomenda) => {
+    qc.invalidateQueries({ queryKey: ['loja', 'encomendas'] });
+    toast.success(msg, r.faturaNumero ?? undefined);
+  };
+  const emitir = useMutation({
+    mutationFn: () => encomendasApi.emitirFatura(e.id),
+    onSuccess: apos('Fatura-recibo emitida — revê o PDF e envia'),
+    onError: (err) => toast.fromError(err, 'Não foi possível emitir a fatura.'),
+  });
+  const enviar = useMutation({
+    mutationFn: () => encomendasApi.enviarFatura(e.id),
+    onSuccess: apos(`Fatura enviada para ${e.email}`),
+    onError: (err) => toast.fromError(err, 'Não foi possível enviar a fatura.'),
+  });
+  const pedirEmitir = async () => {
+    if (await confirm({
+      title: `Emitir fatura-recibo de ${e.referencia}?`,
+      description: `${e.nif ? `Com NIF ${e.nif} — ${e.nome}, ${e.morada}, ${e.codigoPostal} ${e.localidade}.` : 'Sem NIF (consumidor final).'}`
+        + ` Total ${euro(e.total)}${e.desconto > 0 ? `, com ${euro(e.desconto)} de desconto nas linhas` : ''}. Fica comunicada à AT; o cliente só a recebe quando carregares em «Enviar».`,
+      confirmLabel: 'Emitir',
+    })) emitir.mutate();
+  };
+  const verPdf = () => {
+    if (!e.vendaId) return;
+    openPdfInNewTab(moloniApi.pdfPath(e.vendaId, 'fatura')).catch((err) => toast.fromError(err, 'Não foi possível abrir o PDF.'));
+  };
+
+  if (!e.vendaId || !e.pagaEm || e.estado === EncomendaEstado.Cancelada) return null;
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-zinc-50 p-2 text-sm dark:bg-zinc-800/50">
+      <FileText size={16} className="text-zinc-500" />
+      {!e.faturaNumero ? (
+        <>
+          <span className="text-zinc-600 dark:text-zinc-300">Fatura por emitir · {e.nif ? `NIF ${e.nif}` : 'consumidor final'}</span>
+          <Button className="ml-auto" loading={emitir.isPending} onClick={pedirEmitir}>Emitir fatura-recibo</Button>
+        </>
+      ) : (
+        <>
+          <span className="font-medium">{e.faturaNumero}</span>
+          <span className="text-zinc-500">{e.faturaEnviadaEm ? `enviada ${data(e.faturaEnviadaEm)}` : 'ainda não enviada ao cliente'}</span>
+          <div className="ml-auto flex gap-2">
+            <Button variant="secondary" onClick={verPdf}>Ver PDF</Button>
+            <Button variant={e.faturaEnviadaEm ? 'ghost' : 'primary'} leftIcon={<Send size={15} />} loading={enviar.isPending} onClick={() => enviar.mutate()}>
+              {e.faturaEnviadaEm ? 'Reenviar' : 'Enviar ao cliente'}
+            </Button>
+          </div>
+        </>
       )}
     </div>
   );
@@ -65,7 +149,7 @@ function Cartao({ e }: { e: Encomenda }) {
   const cancelar = async () => {
     if (await confirm({
       title: `Cancelar ${e.referencia}?`,
-      description: 'A venda é cancelada e o stock volta. O reembolso do pagamento faz-se no painel do Stripe.',
+      description: 'A venda é cancelada e o stock volta. O reembolso do pagamento faz-se no backoffice do ifthenpay.',
       confirmLabel: 'Cancelar encomenda',
       destructive: true,
     })) mudar.mutate(EncomendaEstado.Cancelada);
@@ -90,19 +174,22 @@ function Cartao({ e }: { e: Encomenda }) {
         </div>
         <ul className="space-y-0.5">
           {e.linhas.map((l) => <li key={l.produtoLojaId}>{l.quantidade}× {l.titulo} <span className="text-zinc-500">{euro(l.precoUnitario)}</span></li>)}
+          {e.desconto > 0 && <li className="text-emerald-700">Desconto{e.codigoDesconto ? ` (${e.codigoDesconto})` : ''}: −{euro(e.desconto)}</li>}
           <li className="text-zinc-500">Envio {e.transportadora}: {euro(e.portes)}</li>
         </ul>
       </div>
       <p className="mt-2 text-xs text-zinc-500">
         Criada {data(e.criadaEm)}{e.pagaEm ? ` · paga ${data(e.pagaEm)}` : ''}{e.enviadaEm ? ` · enviada ${data(e.enviadaEm)}` : ''}{e.entregueEm ? ` · entregue ${data(e.entregueEm)}` : ''}
-        {e.vendaId && <> · <Link className="text-brand-600 hover:underline" to={`/vendas/${e.vendaId}`}>ver venda (faturar)</Link></>}
+        {e.metodoPagamento && ` · ${e.metodoPagamento === 'mbway' ? 'MB WAY' : e.metodoPagamento === 'mb' ? 'Multibanco' : 'cartão'}`}
+        {e.vendaId && <> · <Link className="text-brand-600 hover:underline" to={`/vendas/${e.vendaId}`}>ver venda</Link></>}
       </p>
+      <Fatura e={e} />
       {(e.estado === EncomendaEstado.Paga || e.estado === EncomendaEstado.EmPreparacao || e.estado === EncomendaEstado.Enviada) && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {e.estado === EncomendaEstado.Paga && <Button variant="secondary" loading={mudar.isPending} onClick={() => mudar.mutate(EncomendaEstado.EmPreparacao)}>A preparar</Button>}
           {e.estado !== EncomendaEstado.Enviada ? (
             <>
-              <input className="min-h-10 rounded-lg border border-zinc-200 px-3 text-sm dark:border-zinc-700 dark:bg-zinc-950" placeholder="Nº de seguimento (opcional)"
+              <input className="min-h-10 rounded-lg border border-zinc-200 px-3 text-sm dark:border-zinc-700 dark:bg-zinc-950" placeholder="Código CTT (ex.: RR123456785PT)"
                 value={seguimento} onChange={(ev) => setSeguimento(ev.target.value)} aria-label="Número de seguimento" />
               <Button leftIcon={<Truck size={15} />} loading={mudar.isPending} onClick={() => mudar.mutate(EncomendaEstado.Enviada)}>Enviada</Button>
             </>

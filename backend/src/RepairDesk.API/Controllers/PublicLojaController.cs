@@ -56,6 +56,15 @@ public sealed class PublicLojaController : ControllerBase
         return Ok(await _service.CheckoutAsync(req, ct, cliente?.Id));
     }
 
+    /// <summary>14/12: o carrinho valida o código de desconto (o checkout volta a validar — o preço é sempre do servidor).</summary>
+    [HttpPost("{intakeSlug}/desconto")]
+    [EnableRateLimiting("loja-desconto")]
+    public async Task<ActionResult<ValidarCodigoResultado>> Desconto(string intakeSlug, [FromBody] ValidarCodigoRequest req, CancellationToken ct)
+    {
+        if (!await EntrarNaEmpresa(intakeSlug, ct)) return NotFound();
+        return Ok(await _service.ValidarCodigoAsync(req, ct));
+    }
+
     /// <summary>23/11: métodos de pagamento para o checkout («mbway», «mb» no site; «link» = cartão/Apple/Google Pay).</summary>
     [HttpGet("{intakeSlug}/pagamentos")]
     [EnableRateLimiting("public-portal")]

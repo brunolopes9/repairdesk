@@ -9,6 +9,7 @@ using RepairDesk.Core.Entities;
 using RepairDesk.Core.Enums;
 using RepairDesk.Core.Exceptions;
 using RepairDesk.Services.Artigos;
+using RepairDesk.Services.Moloni;
 using RepairDesk.Services.Push;
 using RepairDesk.Services.Vendas;
 
@@ -23,7 +24,9 @@ public sealed record CheckoutRequest(
     IReadOnlyList<CheckoutLinhaRequest> Linhas, string Nome, string Email, string Telefone, string? Nif,
     string Morada, string CodigoPostal, string Localidade, string? Notas, bool AceitaTermos, string? Website = null,
     /// <summary>23/11: «mbway» ou «mb» pagam dentro do site; «link» (ou vazio) abre a página do ifthenpay (cartão, Apple/Google Pay).</summary>
-    string? Metodo = null, string? TelefoneMbWay = null);
+    string? Metodo = null, string? TelefoneMbWay = null,
+    /// <summary>14/12: código de desconto escrito no carrinho (opcional).</summary>
+    string? CodigoDesconto = null);
 
 /// <param name="UrlPagamento">Só no pagamento por página externa (cartão…). Null quando se paga no site (MB WAY/Multibanco).</param>
 /// <param name="Token">23/11: para o site seguir o pagamento (página da encomenda) sem sair da loja.</param>
@@ -39,7 +42,9 @@ public sealed record EncomendaPublicaDto(
     string Transportadora, string? NumeroSeguimento, DateTime? PagaEm, DateTime? EnviadaEm, DateTime? EntregueEm,
     string? Email = null,
     /// <summary>23/11: pagamento no site — a referência Multibanco volta a aparecer; «recusado»/«expirado» no MB WAY.</summary>
-    PagamentoNoSiteDto? Pagamento = null, string? PagamentoEstado = null);
+    PagamentoNoSiteDto? Pagamento = null, string? PagamentoEstado = null,
+    /// <summary>14/12: desconto do código (0 = sem desconto).</summary>
+    decimal Desconto = 0, string? CodigoDesconto = null);
 
 public sealed record EncomendaLojaLinhaDto(Guid ProdutoLojaId, Guid? ArtigoId, string Slug, string Titulo, int Quantidade, decimal PrecoUnitario);
 
@@ -49,9 +54,16 @@ public sealed record EncomendaLojaDto(
     string Nome, string Email, string Telefone, string? Nif, string Morada, string CodigoPostal, string Localidade, string? Notas,
     string Transportadora, decimal Subtotal, decimal Portes, decimal Total,
     DateTime? PagaEm, DateTime? EnviadaEm, DateTime? EntregueEm, DateTime? CanceladaEm, string? NumeroSeguimento,
-    Guid? VendaId, string? Problema, IReadOnlyList<EncomendaLojaLinhaDto> Linhas);
+    Guid? VendaId, string? Problema, IReadOnlyList<EncomendaLojaLinhaDto> Linhas,
+    decimal Desconto = 0, string? CodigoDesconto = null, string? MetodoPagamento = null,
+    /// <summary>14/12: fatura da venda (null = por emitir) e quando foi enviada ao cliente.</summary>
+    string? FaturaNumero = null, DateTime? FaturaEnviadaEm = null);
 
 public sealed record MudarEstadoEncomendaRequest(EncomendaLojaEstado Estado, string? NumeroSeguimento = null);
+
+/// <summary>14/12: manda os emails de exemplo ao dono para ver como ficam. <c>Para</c> vazio = email da empresa.</summary>
+public sealed record EmailsTesteRequest(string? Para);
+public sealed record EmailsTesteResultado(string Para, int Enviados);
 
 public interface IEncomendaLojaService
 {
@@ -71,6 +83,13 @@ public interface IEncomendaLojaService
     Task<IReadOnlyList<EncomendaLojaDto>> ListAsync(CancellationToken ct = default);
     Task<EncomendaLojaDto> GetAsync(Guid id, CancellationToken ct = default);
     Task<EncomendaLojaDto> MudarEstadoAsync(Guid id, MudarEstadoEncomendaRequest req, CancellationToken ct = default);
+    /// <summary>14/12: emite a fatura-recibo no Moloni com os dados da encomenda (nome, NIF, morada, desconto). Não envia.</summary>
+    Task<EncomendaLojaDto> EmitirFaturaAsync(Guid id, CancellationToken ct = default);
+    /// <summary>14/12: envia a fatura (PDF em anexo) ao cliente — depois de o dono a rever.</summary>
+    Task<EncomendaLojaDto> EnviarFaturaAsync(Guid id, CancellationToken ct = default);
+    Task<EmailsTesteResultado> EmailsTesteAsync(EmailsTesteRequest req, CancellationToken ct = default);
+    /// <summary>Público (carrinho): quanto vale o código para estes produtos, com os preços do servidor.</summary>
+    Task<ValidarCodigoResultado> ValidarCodigoAsync(ValidarCodigoRequest req, CancellationToken ct = default);
 }
 
 /// <summary>
@@ -102,11 +121,18 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
     private readonly ILogger<EncomendaLojaService> _log;
     private readonly IPagamentoNoSite? _noSite;
     private readonly ITenantRepository? _tenants;
+    private readonly ICodigoDescontoService? _descontos;
+    private readonly IMoloniService? _moloni;
+    private readonly ISecretProtector? _secrets;
 
     public EncomendaLojaService(IEncomendaLojaRepository repo, ILojaService loja, IArtigoService artigos, IVendaService vendas,
         IStripeCheckout stripe, IOptions<StripeOptions> opt, ITenantContext tenant, IAuditLogger audit, IEmailSender email,
-        IStaffPushQueue push, ILogger<EncomendaLojaService> log, IPagamentoNoSite? noSite = null, ITenantRepository? tenants = null)
+        IStaffPushQueue push, ILogger<EncomendaLojaService> log, IPagamentoNoSite? noSite = null, ITenantRepository? tenants = null,
+        ICodigoDescontoService? descontos = null, IMoloniService? moloni = null, ISecretProtector? secrets = null)
     {
+        _descontos = descontos;
+        _moloni = moloni;
+        _secrets = secrets;
         _noSite = noSite;
         _tenants = tenants;
         _repo = repo;
@@ -158,17 +184,30 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
             });
         }
 
+        // 14/12: código de desconto — só nos produtos, repartido pelas linhas (vai assim para a venda e para a fatura).
+        DescontoAplicado? desconto = null;
+        if (!string.IsNullOrWhiteSpace(req.CodigoDesconto))
+        {
+            if (_descontos is null) throw new ValidationException("codigo_desconto_invalido", "Este código de desconto não é válido.");
+            desconto = await _descontos.AplicarAsync(req.CodigoDesconto, linhas.Select(l => l.PrecoUnitarioCents * l.Quantidade).ToList(), ct);
+            for (var i = 0; i < linhas.Count; i++) linhas[i].DescontoCents = desconto.PorLinha[i];
+        }
+
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var subtotal = linhas.Sum(l => l.PrecoUnitarioCents * l.Quantidade);
+        var descontoCents = desconto?.DescontoCents ?? 0;
         var e = new EncomendaLoja
         {
             TenantId = tenantId,
             Referencia = await NovaReferenciaAsync(ct),
             TokenHash = Hash(token),
+            TokenCifrado = _secrets?.Protect(token),
             Estado = EncomendaLojaEstado.AguardaPagamento,
             Nome = dados.Nome, Email = dados.Email, Telefone = dados.Telefone, Nif = dados.Nif,
             Morada = dados.Morada, CodigoPostal = dados.CodigoPostal, Localidade = dados.Localidade, Notas = dados.Notas,
-            Transportadora = Transportadora, PortesCents = PortesCents, SubtotalCents = subtotal, TotalCents = subtotal + PortesCents,
+            Transportadora = Transportadora, PortesCents = PortesCents, SubtotalCents = subtotal,
+            DescontoCents = descontoCents, CodigoDescontoId = desconto?.Codigo.Id, CodigoDesconto = desconto?.Codigo.Codigo,
+            TotalCents = subtotal - descontoCents + PortesCents,
             Linhas = linhas,
             ClienteLojaId = clienteLojaId,
         };
@@ -198,17 +237,16 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
             e.StripeSessionId = IfthenpayLojaCheckout.SessaoDe(e.Referencia); // o callback do ifthenpay encontra-a por aqui
             await _repo.SaveAsync(ct);
             await _audit.LogAsync(AuditAction.Create, nameof(EncomendaLoja), e.Id,
-                new { e.Referencia, total = e.TotalCents, linhas = linhas.Count, metodo }, tenantId, null, ct);
+                new { e.Referencia, total = e.TotalCents, linhas = linhas.Count, metodo, desconto = descontoCents, codigo = e.CodigoDesconto }, tenantId, null, ct);
             if (metodo == "mb")
-                await EmailCliente(e, $"Referência Multibanco da encomenda {e.Referencia}",
-                    $"Olá {PrimeiroNome(e.Nome)}, para pagar a encomenda {e.Referencia} usa: Entidade {pag.Entidade} · Referência {pag.Referencia} · "
-                    + $"Valor {pag.Valor:0.00} €" + (pag.Validade is { } v ? $" · até {v:dd/MM/yyyy}" : "")
-                    + $". Assim que o pagamento entrar, avisamos e preparamos o envio. Seguimento: {seguimento}", ct);
+                await EmailCliente(e, EmailsEncomendaLoja.ReferenciaMultibanco(e, pag.Entidade ?? "", pag.Referencia ?? "", pag.Valor, pag.Validade, seguimento), ct);
             await AvisarNovaEncomenda(e, metodo == "mb" ? "Multibanco" : "MB WAY", ct);
             return new CheckoutResultado(e.Referencia, null, token, pag);
         }
         var stripeLinhas = linhas.Select(l => new StripeLinha(l.Titulo, l.PrecoUnitarioCents, l.Quantidade)).ToList();
         stripeLinhas.Add(new StripeLinha($"Envio {Transportadora} (24 h)", PortesCents, 1));
+        // Pagamento por página (ifthenpay soma as linhas): o desconto entra como linha negativa.
+        if (descontoCents > 0) stripeLinhas.Add(new StripeLinha($"Desconto {e.CodigoDesconto}", -descontoCents, 1));
         StripeSessao sessao;
         try
         {
@@ -293,12 +331,18 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
             var linhas = (await _artigos.LinhasVendaAsync(e.Linhas
                 .Where(l => l.ArtigoId is not null)
                 .Select(l => new BalcaoLinhaRequest(l.ArtigoId!.Value, l.Quantidade, (int)l.PrecoUnitarioCents)).ToList(), ct)).ToList();
+            // 14/12: o desconto do código reparte-se pelas linhas de produto da venda (o artigo pode sair de mais de um lote).
+            if (e.DescontoCents > 0)
+            {
+                var partes = CodigoDescontoService.Repartir(linhas.Select(l => (long)l.PrecoUnitarioCents * l.Quantidade).ToList(), e.DescontoCents);
+                linhas = linhas.Select((l, i) => l with { DescontoCents = (int)partes[i] }).ToList();
+            }
             linhas.Add(new VendaLinhaWriteRequest(null, null, $"Portes de envio ({Transportadora})", 1, (int)PortesCents));
             var notas = $"Encomenda online {e.Referencia} — {e.Nome}, {e.Telefone}, {e.Email}"
                         + (e.Nif is null ? "" : $", NIF {e.Nif}")
                         + $". Enviar para: {e.Morada}, {e.CodigoPostal} {e.Localidade}." + (e.Notas is null ? "" : $" Nota: {e.Notas}");
             var venda = await _vendas.CreateAsync(new VendaWriteRequest(VendaTipo.Produto, null, null, null,
-                notas.Length > 1000 ? notas[..1000] : notas, linhas, VendaEstado.Pronta, PaymentMethod.Cartao), ct);
+                notas.Length > 1000 ? notas[..1000] : notas, linhas, VendaEstado.Pronta, MetodoVenda(e)), ct);
             e.VendaId = venda.Id;
         }
         catch (DomainException ex)
@@ -315,9 +359,7 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
             + (e.Problema is null ? "" : $"\n\n⚠ {e.Problema}"), ct);
         await Avisar(e, $"🛒 Encomenda online {e.Referencia} paga", $"{e.Nome} · {e.TotalCents / 100m:0.00} € · {e.Linhas.Sum(l => l.Quantidade)} artigo(s)"
             + (e.Problema is null ? "" : " · ⚠ ver problema"), ct);
-        await EmailCliente(e, $"Recebemos a tua encomenda {e.Referencia}",
-            $"Olá {PrimeiroNome(e.Nome)}, recebemos o pagamento da tua encomenda {e.Referencia} ({e.TotalCents / 100m:0.00} €). " +
-            $"Vamos prepará-la e enviar pela {Transportadora} — entrega em 24 h úteis depois do envio. Avisamos quando sair.", ct);
+        await EmailCliente(e, EmailsEncomendaLoja.Confirmada(e, LinkSeguimento(e)), ct);
     }
 
     public async Task ExpirarAsync(EncomendaLoja e, CancellationToken ct = default)
@@ -340,7 +382,8 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
             e.Linhas.Select(l => new EncomendaPublicaLinhaDto(l.Titulo, l.Slug, l.Quantidade, l.PrecoUnitarioCents / 100m)).ToList(),
             e.SubtotalCents / 100m, e.PortesCents / 100m, e.TotalCents / 100m, e.Transportadora, e.NumeroSeguimento,
             e.PagaEm, e.EnviadaEm, e.EntregueEm, e.Email,
-            e.Estado == EncomendaLojaEstado.AguardaPagamento ? PagamentoNoSiteIfthenpay.Dto(e) : null, estadoPagamento);
+            e.Estado == EncomendaLojaEstado.AguardaPagamento ? PagamentoNoSiteIfthenpay.Dto(e) : null, estadoPagamento,
+            e.DescontoCents / 100m, e.CodigoDesconto);
     }
 
     /// <summary>Pagamento no site ainda pendente → pergunta ao ifthenpay e confirma se já entrou. Devolve «pendente»,
@@ -400,16 +443,33 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
     // ---- Dono ----------------------------------------------------------------------------------------
 
     public async Task<IReadOnlyList<EncomendaLojaDto>> ListAsync(CancellationToken ct = default)
-        => (await _repo.ListAsync(ct)).Select(ToDto).ToList();
+    {
+        var lista = await _repo.ListAsync(ct);
+        var r = new List<EncomendaLojaDto>(lista.Count);
+        foreach (var e in lista) r.Add(ToDto(e, await FaturaAsync(e, ct)));
+        return r;
+    }
 
-    public async Task<EncomendaLojaDto> GetAsync(Guid id, CancellationToken ct = default) => ToDto(await Load(id, ct));
+    public async Task<EncomendaLojaDto> GetAsync(Guid id, CancellationToken ct = default)
+    {
+        var e = await Load(id, ct);
+        return ToDto(e, await FaturaAsync(e, ct));
+    }
+
+    /// <summary>Nº da fatura da venda — só nas encomendas pagas que ainda interessam (poucas; a venda é lida uma a uma).</summary>
+    private async Task<string?> FaturaAsync(EncomendaLoja e, CancellationToken ct)
+    {
+        if (e.VendaId is not { } v || e.PagaEm is null) return null;
+        try { return (await _vendas.GetAsync(v, ct)).InvoiceNumber; }
+        catch (NotFoundException) { return null; }
+    }
 
     public async Task<EncomendaLojaDto> MudarEstadoAsync(Guid id, MudarEstadoEncomendaRequest req, CancellationToken ct = default)
     {
         var e = await Load(id, ct);
         var de = e.Estado;
         var para = req.Estado;
-        if (de == para && para != EncomendaLojaEstado.Enviada) return ToDto(e);
+        if (de == para && para != EncomendaLojaEstado.Enviada) return await GetAsync(id, ct);
 
         var permitido = (de, para) switch
         {
@@ -433,7 +493,9 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
                 break;
             case EncomendaLojaEstado.Entregue:
                 e.EntregueEm = DateTime.UtcNow;
-                if (e.VendaId is { } v) await _vendas.MudarEstadoAsync(v, new MudarEstadoVendaRequest(VendaEstado.Entregue, PaymentMethod.Cartao), ct);
+                // Ao emitir a fatura a venda já passou a Entregue — não se repete.
+                if (e.VendaId is { } v && (await _vendas.GetAsync(v, ct)).Estado != VendaEstado.Entregue)
+                    await _vendas.MudarEstadoAsync(v, new MudarEstadoVendaRequest(VendaEstado.Entregue, MetodoVenda(e)), ct);
                 break;
             case EncomendaLojaEstado.Cancelada:
                 e.CanceladaEm = DateTime.UtcNow;
@@ -446,10 +508,95 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         await _audit.LogAsync(AuditAction.Update, nameof(EncomendaLoja), e.Id, new { e.Referencia, de, para, e.NumeroSeguimento }, e.TenantId, null, ct);
 
         if (para == EncomendaLojaEstado.Enviada && de != EncomendaLojaEstado.Enviada)
-            await EmailCliente(e, $"A tua encomenda {e.Referencia} foi enviada",
-                $"Olá {PrimeiroNome(e.Nome)}, a tua encomenda {e.Referencia} seguiu pela {Transportadora}"
-                + (e.NumeroSeguimento is null ? "" : $" (nº de seguimento {e.NumeroSeguimento})") + ". Deve chegar no próximo dia útil.", ct);
-        return ToDto(e);
+            await EmailCliente(e, EmailsEncomendaLoja.Enviada(e, LinkSeguimento(e)), ct);
+        if (para == EncomendaLojaEstado.Entregue)
+            await EmailCliente(e, EmailsEncomendaLoja.Entregue(e, LinkSeguimento(e)), ct);
+        return await GetAsync(id, ct);
+    }
+
+    // ---- Fatura (14/12) --------------------------------------------------------------------------------
+
+    public async Task<EncomendaLojaDto> EmitirFaturaAsync(Guid id, CancellationToken ct = default)
+    {
+        if (_moloni is null || !await _moloni.ConfiguradoAsync(ct))
+            throw new ValidationException("moloni_inativo", "A ligação ao Moloni ON não está configurada (Definições → Moloni ON).");
+        var e = await Load(id, ct);
+        if (e.PagaEm is null || e.VendaId is not { } vendaId)
+            throw new ValidationException("encomenda_sem_venda", e.PagaEm is null ? "A encomenda ainda não está paga." : "A encomenda não tem venda (ver o problema indicado).");
+        if (e.Estado == EncomendaLojaEstado.Cancelada) throw new ValidationException("encomenda_cancelada", "A encomenda está cancelada.");
+        var venda = await _vendas.GetAsync(vendaId, ct);
+        if (venda.InvoiceNumber is not null) throw new ConflictException("ja_tem_fatura", $"Esta encomenda já tem a fatura {venda.InvoiceNumber}.");
+
+        // Pago no site = entregue ao cliente para efeitos da fatura-recibo (o Moloni só fatura vendas entregues).
+        if (venda.Estado != VendaEstado.Entregue)
+            await _vendas.MudarEstadoAsync(vendaId, new MudarEstadoVendaRequest(VendaEstado.Entregue, MetodoVenda(e)), ct);
+        var comNif = e.Nif is { } nif ? new MoloniDadosFiscais(nif, e.Nome, e.Morada, e.CodigoPostal, e.Localidade) : null;
+        await _moloni.EmitirAsync(vendaId, new MoloniEmitirRequest(MoloniDocumento.FaturaRecibo, PaymentMethod: MetodoVenda(e),
+            Notas: $"Encomenda online {e.Referencia} (lopestech.pt/loja)", SemNif: comNif is null, ComNif: comNif), ct);
+        await _audit.LogAsync(AuditAction.Update, nameof(EncomendaLoja), e.Id, new { e.Referencia, operation = "fatura_emitida" }, e.TenantId, null, ct);
+        return await GetAsync(id, ct);
+    }
+
+    public async Task<EncomendaLojaDto> EnviarFaturaAsync(Guid id, CancellationToken ct = default)
+    {
+        if (_moloni is null) throw new ValidationException("moloni_inativo", "A ligação ao Moloni ON não está configurada.");
+        if (!_email.IsConfigured) throw new ValidationException("email_inativo", "O envio de emails não está configurado no servidor.");
+        var e = await Load(id, ct);
+        if (e.VendaId is not { } vendaId) throw new ValidationException("encomenda_sem_venda", "A encomenda não tem venda.");
+        var numero = (await _vendas.GetAsync(vendaId, ct)).InvoiceNumber
+            ?? throw new ValidationException("sem_fatura", "Emite a fatura primeiro.");
+        var (pdf, nome) = await _moloni.PdfAsync(vendaId, "fatura", ct);
+        var m = EmailsEncomendaLoja.Fatura(e, numero, LinkSeguimento(e));
+        // Aqui o erro sobe: o dono carregou no botão e tem de saber se o email não saiu.
+        await _email.SendAsync(new EmailMessage(e.Email, m.Assunto, m.Html, m.Texto, [new EmailAnexo(nome, pdf)],
+            EmailsEncomendaLoja.ResponderPara, EmailsEncomendaLoja.Remetente), ct);
+        e.FaturaEnviadaEm = DateTime.UtcNow;
+        await _repo.SaveAsync(ct);
+        await _audit.LogAsync(AuditAction.Update, nameof(EncomendaLoja), e.Id, new { e.Referencia, operation = "fatura_enviada", numero, para = e.Email }, e.TenantId, null, ct);
+        return await GetAsync(id, ct);
+    }
+
+    public async Task<ValidarCodigoResultado> ValidarCodigoAsync(ValidarCodigoRequest req, CancellationToken ct = default)
+    {
+        if (_descontos is null) throw new ValidationException("codigo_desconto_invalido", "Este código de desconto não é válido.");
+        var pedidas = (req.Linhas ?? Array.Empty<CheckoutLinhaRequest>())
+            .Where(l => !string.IsNullOrWhiteSpace(l.Slug) && l.Quantidade is >= 1 and <= MaxQuantidade)
+            .GroupBy(l => l.Slug.Trim()).Select(g => (Slug: g.Key, Quantidade: g.Sum(l => l.Quantidade))).Take(MaxLinhas).ToList();
+        if (pedidas.Count == 0) throw new ValidationException("carrinho_vazio", "O carrinho está vazio.");
+        var produtos = (await _loja.ProdutosParaVendaAsync(pedidas.Select(p => p.Slug).ToList(), ct)).ToDictionary(p => p.Slug);
+        var totais = pedidas.Where(p => produtos.ContainsKey(p.Slug)).Select(p => produtos[p.Slug].PrecoCents * p.Quantidade).ToList();
+        if (totais.Count == 0) throw new ValidationException("produto_indisponivel", "Os produtos do carrinho já não estão à venda. Atualiza a página.");
+        var d = await _descontos.AplicarAsync(req.Codigo, totais, ct);
+        return new ValidarCodigoResultado(d.Codigo.Codigo, CodigoDescontoService.Descricao(d.Codigo), d.DescontoCents / 100m, totais.Sum() / 100m);
+    }
+
+    public async Task<EmailsTesteResultado> EmailsTesteAsync(EmailsTesteRequest req, CancellationToken ct = default)
+    {
+        if (!_email.IsConfigured) throw new ValidationException("email_inativo", "O envio de emails não está configurado no servidor.");
+        var para = (req.Para ?? "").Trim().ToLowerInvariant();
+        if (para.Length == 0 && _tenants is not null && _tenant.TenantId is { } t)
+            para = (await _tenants.FindByIdAsync(t, ct))?.Email?.Trim().ToLowerInvariant() ?? "";
+        if (para.Length > 160 || !EmailRx.IsMatch(para)) throw new ValidationException("email_invalido", "Escreve um email válido para receber os testes.");
+
+        var e = EmailsEncomendaLoja.Exemplo();
+        const string link = "https://lopestech.pt/loja";
+        var emails = new List<EmailEncomenda>
+        {
+            EmailsEncomendaLoja.ReferenciaMultibanco(e, "12537", "544 241 017", e.TotalCents / 100m, DateTime.Today.AddDays(3), link),
+            EmailsEncomendaLoja.Confirmada(e, link),
+            EmailsEncomendaLoja.Fatura(e, "FR REPARACAO/123", link),
+        };
+        e.Estado = EncomendaLojaEstado.Enviada;
+        emails.Add(EmailsEncomendaLoja.Enviada(e, link));
+        e.Estado = EncomendaLojaEstado.Entregue;
+        emails.Add(EmailsEncomendaLoja.Entregue(e, link));
+        var n = 0;
+        foreach (var m in emails)
+        {
+            await _email.SendAsync(new EmailMessage(para, $"[TESTE {++n}/{emails.Count}] {m.Assunto}", m.Html, m.Texto,
+                null, EmailsEncomendaLoja.ResponderPara, EmailsEncomendaLoja.Remetente), ct);
+        }
+        return new EmailsTesteResultado(para, n);
     }
 
     // ---- Auxiliares ----------------------------------------------------------------------------------
@@ -498,20 +645,38 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
     }
 
     /// <summary>Email ao cliente — nunca falha a operação (o seguimento continua disponível no link).</summary>
-    private async Task EmailCliente(EncomendaLoja e, string assunto, string texto, CancellationToken ct)
+    private async Task EmailCliente(EncomendaLoja e, EmailEncomenda m, CancellationToken ct)
     {
         if (!_email.IsConfigured) return;
         try
         {
-            var html = $"<p>{System.Net.WebUtility.HtmlEncode(texto)}</p><p>Obrigado,<br>Bruno · LopesTech · 920 182 332</p>";
-            await _email.SendAsync(new EmailMessage(e.Email, assunto, html, texto + "\n\nObrigado,\nBruno · LopesTech · 920 182 332"), ct);
+            await _email.SendAsync(new EmailMessage(e.Email, m.Assunto, m.Html, m.Texto, null,
+                EmailsEncomendaLoja.ResponderPara, EmailsEncomendaLoja.Remetente), ct);
         }
         catch (Exception ex) { _log.LogWarning(ex, "Email da encomenda {Ref} não enviado", e.Referencia); }
     }
 
-    private static EncomendaLojaDto ToDto(EncomendaLoja e) => new(
+    /// <summary>Link privado de seguimento (precisa do token, guardado cifrado desde 14/12). Encomendas antigas → a loja.</summary>
+    private string LinkSeguimento(EncomendaLoja e)
+    {
+        var site = _opt.SiteBase.TrimEnd('/');
+        if (e.TokenCifrado is null || _secrets is null) return $"{site}/loja";
+        try { return $"{site}/loja/encomenda?ref={e.Referencia}&t={_secrets.Unprotect(e.TokenCifrado)}"; }
+        catch (Exception ex) { _log.LogWarning(ex, "Token da encomenda {Ref} ilegível", e.Referencia); return $"{site}/loja"; }
+    }
+
+    /// <summary>Forma de pagamento da venda / fatura-recibo pelo método usado no site.</summary>
+    private static PaymentMethod MetodoVenda(EncomendaLoja e) => e.MetodoPagamento switch
+    {
+        "mbway" => PaymentMethod.MBWay,
+        "mb" => PaymentMethod.Multibanco,
+        _ => PaymentMethod.Cartao,
+    };
+
+    private static EncomendaLojaDto ToDto(EncomendaLoja e, string? fatura = null) => new(
         e.Id, e.Numero, e.Referencia, e.Estado, e.CreatedAt, e.Nome, e.Email, e.Telefone, e.Nif, e.Morada, e.CodigoPostal, e.Localidade, e.Notas,
         e.Transportadora, e.SubtotalCents / 100m, e.PortesCents / 100m, e.TotalCents / 100m,
         e.PagaEm, e.EnviadaEm, e.EntregueEm, e.CanceladaEm, e.NumeroSeguimento, e.VendaId, e.Problema,
-        e.Linhas.Select(l => new EncomendaLojaLinhaDto(l.ProdutoLojaId, l.ArtigoId, l.Slug, l.Titulo, l.Quantidade, l.PrecoUnitarioCents / 100m)).ToList());
+        e.Linhas.Select(l => new EncomendaLojaLinhaDto(l.ProdutoLojaId, l.ArtigoId, l.Slug, l.Titulo, l.Quantidade, l.PrecoUnitarioCents / 100m)).ToList(),
+        e.DescontoCents / 100m, e.CodigoDesconto, e.MetodoPagamento, fatura, e.FaturaEnviadaEm);
 }
