@@ -158,7 +158,7 @@ function Cartao({ e }: { e: Encomenda }) {
   return (
     <li className="rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold">#{e.numero} · {e.referencia}</span>
+        <span className="font-semibold">{e.referencia}</span>
         <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${COR[e.estado]}`}>{ENCOMENDA_ESTADO_LABEL[e.estado]}</span>
         <span className="ml-auto font-semibold tabular-nums">{euro(e.total)}</span>
       </div>

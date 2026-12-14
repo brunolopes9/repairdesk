@@ -103,6 +103,8 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
     public const long PortesCents = 490; // 19/11 (Bruno): CTT 4,90 € sempre — igual ao site (ENVIO_EUR)
     public const int MaxLinhas = 20;
     public const int MaxQuantidade = 10;
+    /// <summary>14/12 (Bruno): as referências públicas são «LT-» + nº da encomenda + isto — a 1.ª encomenda não parece a 1.ª.</summary>
+    public const int SomaNumeroPublico = 169;
     private const string AlfabetoReferencia = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // sem 0/O, 1/I
 
     private static readonly Regex EmailRx = new(@"^[^@\s]+@[^@\s]+\.[^@\s]+$", RegexOptions.Compiled);
@@ -214,6 +216,13 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         foreach (var l in linhas) l.EncomendaId = e.Id;
         await _repo.AddAsync(e, ct);
         await _repo.SaveAsync(ct);
+        // O nº só existe depois de gravar: a referência passa a «LT-<nº + 169>» (antes de falar com o ifthenpay, que a usa).
+        var publica = $"LT-{e.Numero + SomaNumeroPublico}";
+        if (e.Numero > 0 && !await _repo.ReferenciaExisteAsync(publica, ct))
+        {
+            e.Referencia = publica;
+            await _repo.SaveAsync(ct);
+        }
 
         var site = _opt.SiteBase.TrimEnd('/');
         var seguimento = $"{site}/loja/encomenda?ref={e.Referencia}&t={token}";
