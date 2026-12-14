@@ -119,9 +119,9 @@ public static class EmailsEncomendaLoja
             NumeroSeguimento = "RR123456785PT", CodigoDesconto = "EXEMPLO8",
         };
         e.Linhas.Add(new EncomendaLojaLinha { Slug = "iphone-13-128gb-luz-das-estrelas-recondicionado", Titulo = "iPhone 13 128 GB Luz das Estrelas — recondicionado", Quantidade = 1, PrecoUnitarioCents = 25000, DescontoCents = 704 });
-        e.Linhas.Add(new EncomendaLojaLinha { Slug = "pelicula", Titulo = "Película de vidro temperado iPhone 13", Quantidade = 1, PrecoUnitarioCents = 990, DescontoCents = 28 });
-        e.Linhas.Add(new EncomendaLojaLinha { Slug = "capa", Titulo = "Capa de silicone iPhone 13", Quantidade = 1, PrecoUnitarioCents = 1490, DescontoCents = 42 });
-        e.Linhas.Add(new EncomendaLojaLinha { Slug = "cabo", Titulo = "Cabo USB-C para Lightning 1 m", Quantidade = 1, PrecoUnitarioCents = 990, DescontoCents = 26 });
+        e.Linhas.Add(new EncomendaLojaLinha { Slug = "pelicula-de-vidro-full-arc-iphone-13-13-pro-14-16e", Titulo = "Película de vidro full arc – iPhone 13 / 13 Pro / 14", Quantidade = 1, PrecoUnitarioCents = 1490, DescontoCents = 42 });
+        e.Linhas.Add(new EncomendaLojaLinha { Slug = "capa-com-fio-de-pescoco-iphone-13-preta-rixus", Titulo = "Capa com fio de pescoço iPhone 13 preta", Quantidade = 1, PrecoUnitarioCents = 990, DescontoCents = 28 });
+        e.Linhas.Add(new EncomendaLojaLinha { Slug = "cabo-usb-c-para-lightning-27w-rixus", Titulo = "Cabo USB-C para Lightning 27W", Quantidade = 1, PrecoUnitarioCents = 990, DescontoCents = 26 });
         e.SubtotalCents = e.Linhas.Sum(l => l.PrecoUnitarioCents * l.Quantidade);
         e.DescontoCents = e.Linhas.Sum(l => l.DescontoCents);
         e.TotalCents = e.SubtotalCents - e.DescontoCents + e.PortesCents;
@@ -149,7 +149,7 @@ public static class EmailsEncomendaLoja
           .Append($"<title>{H(assunto)}</title></head>")
           .Append($"<body style=\"margin:0;padding:0;background:#F4F4F5;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:{Texto}\">")
           // Pré-visualização na lista de emails (escondida no corpo).
-          .Append($"<div style=\"display:none;max-height:0;overflow:hidden\">{H(titulo)} · encomenda {e.Referencia}</div>")
+          .Append($"<div style=\"display:none;max-height:0;overflow:hidden\">{H(titulo)} · encomenda {e.Referencia}{string.Concat(Enumerable.Repeat("&#8199;&#847;", 90))}</div>")
           .Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#F4F4F5\"><tr><td align=\"center\" style=\"padding:24px 12px\">")
           .Append($"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:560px;background:#FFFFFF;border-radius:14px;border:1px solid {Linha}\">")
           // Cabeçalho
