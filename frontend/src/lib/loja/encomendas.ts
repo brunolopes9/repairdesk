@@ -53,6 +53,11 @@ export interface Encomenda {
   /** 14/12: nº da fatura da venda (null = por emitir) e quando foi enviada ao cliente. */
   faturaNumero: string | null;
   faturaEnviadaEm: string | null;
+  /** 15/12: morada de faturação diferente da de entrega (null = a mesma). */
+  faturacaoNome?: string | null;
+  faturacaoMorada?: string | null;
+  faturacaoCodigoPostal?: string | null;
+  faturacaoLocalidade?: string | null;
 }
 
 export interface CodigoDesconto {

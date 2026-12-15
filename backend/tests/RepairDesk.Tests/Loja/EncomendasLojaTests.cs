@@ -96,6 +96,32 @@ public class EncomendasLojaTests : IClassFixture<RepairDeskApiFactory>
     }
 
     [Fact]
+    public async Task MoradaFaturacaoDiferente_FicaNaEncomenda_EIncompletaDa422()
+    {
+        var admin = await Admin();
+        var (produto, _) = await ProdutoComStock(admin, stock: 2, precoCents: 1000);
+        var slug = await IntakeSlug(admin);
+        var anon = _app.CreateClient();
+
+        var incompleta = await anon.PostAsJsonAsync($"/api/public/loja/{slug}/checkout",
+            Pedido(produto.Slug, 1) with { FaturacaoMorada = "Rua da Fatura 1" });
+        incompleta.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity, "sem CP/localidade de faturação");
+
+        var resp = await anon.PostAsJsonAsync($"/api/public/loja/{slug}/checkout", Pedido(produto.Slug, 1) with
+        {
+            FaturacaoNome = "Empresa Exemplo Lda", FaturacaoMorada = " Rua da Fatura 1 ", FaturacaoCodigoPostal = "1000-001", FaturacaoLocalidade = "Lisboa",
+        });
+        resp.StatusCode.Should().Be(HttpStatusCode.OK, await resp.Content.ReadAsStringAsync());
+        var r = (await resp.Content.ReadFromJsonAsync<CheckoutResultado>())!;
+        var enc = (await admin.GetFromJsonAsync<List<EncomendaLojaDto>>("/api/loja/encomendas"))!.Single(x => x.Referencia == r.Referencia);
+        enc.FaturacaoNome.Should().Be("Empresa Exemplo Lda");
+        enc.FaturacaoMorada.Should().Be("Rua da Fatura 1");
+        enc.FaturacaoCodigoPostal.Should().Be("1000-001");
+        enc.FaturacaoLocalidade.Should().Be("Lisboa");
+        enc.Morada.Should().NotBe(enc.FaturacaoMorada, "a entrega continua a ser a outra morada");
+    }
+
+    [Fact]
     public async Task CodigoDesconto_UsoUnico_DescontaNasLinhasNaVenda_ENaoServeDuasVezes()
     {
         var admin = await Admin();

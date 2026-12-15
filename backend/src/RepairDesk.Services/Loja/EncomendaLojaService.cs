@@ -26,7 +26,9 @@ public sealed record CheckoutRequest(
     /// <summary>23/11: «mbway» ou «mb» pagam dentro do site; «link» (ou vazio) abre a página do ifthenpay (cartão, Apple/Google Pay).</summary>
     string? Metodo = null, string? TelefoneMbWay = null,
     /// <summary>14/12: código de desconto escrito no carrinho (opcional).</summary>
-    string? CodigoDesconto = null);
+    string? CodigoDesconto = null,
+    /// <summary>15/12: morada de faturação diferente da de entrega (todos null = a mesma). Nome opcional.</summary>
+    string? FaturacaoNome = null, string? FaturacaoMorada = null, string? FaturacaoCodigoPostal = null, string? FaturacaoLocalidade = null);
 
 /// <param name="UrlPagamento">Só no pagamento por página externa (cartão…). Null quando se paga no site (MB WAY/Multibanco).</param>
 /// <param name="Token">23/11: para o site seguir o pagamento (página da encomenda) sem sair da loja.</param>
@@ -57,7 +59,9 @@ public sealed record EncomendaLojaDto(
     Guid? VendaId, string? Problema, IReadOnlyList<EncomendaLojaLinhaDto> Linhas,
     decimal Desconto = 0, string? CodigoDesconto = null, string? MetodoPagamento = null,
     /// <summary>14/12: fatura da venda (null = por emitir) e quando foi enviada ao cliente.</summary>
-    string? FaturaNumero = null, DateTime? FaturaEnviadaEm = null);
+    string? FaturaNumero = null, DateTime? FaturaEnviadaEm = null,
+    /// <summary>15/12: morada de faturação (null = a de entrega).</summary>
+    string? FaturacaoNome = null, string? FaturacaoMorada = null, string? FaturacaoCodigoPostal = null, string? FaturacaoLocalidade = null);
 
 public sealed record MudarEstadoEncomendaRequest(EncomendaLojaEstado Estado, string? NumeroSeguimento = null);
 
@@ -207,6 +211,8 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
             Estado = EncomendaLojaEstado.AguardaPagamento,
             Nome = dados.Nome, Email = dados.Email, Telefone = dados.Telefone, Nif = dados.Nif,
             Morada = dados.Morada, CodigoPostal = dados.CodigoPostal, Localidade = dados.Localidade, Notas = dados.Notas,
+            FaturacaoNome = dados.Faturacao?.Nome, FaturacaoMorada = dados.Faturacao?.Morada,
+            FaturacaoCodigoPostal = dados.Faturacao?.CodigoPostal, FaturacaoLocalidade = dados.Faturacao?.Localidade,
             Transportadora = Transportadora, PortesCents = PortesCents, SubtotalCents = subtotal,
             DescontoCents = descontoCents, CodigoDescontoId = desconto?.Codigo.Id, CodigoDesconto = desconto?.Codigo.Codigo,
             TotalCents = subtotal - descontoCents + PortesCents,
@@ -278,7 +284,23 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         return new CheckoutResultado(e.Referencia, sessao.Url);
     }
 
-    private sealed record DadosCliente(string Nome, string Email, string Telefone, string? Nif, string Morada, string CodigoPostal, string Localidade, string? Notas);
+    private sealed record DadosCliente(string Nome, string Email, string Telefone, string? Nif, string Morada, string CodigoPostal, string Localidade, string? Notas,
+        MoradaFaturacao? Faturacao = null);
+
+    private sealed record MoradaFaturacao(string? Nome, string Morada, string CodigoPostal, string Localidade);
+
+    /// <summary>Morada de faturação opcional: tudo vazio = a de entrega; se vier alguma coisa, morada/CP/localidade são obrigatórios.</summary>
+    private static MoradaFaturacao? ValidarFaturacao(CheckoutRequest r)
+    {
+        static string? T(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+        var (nome, morada, cp, loc) = (T(r.FaturacaoNome), T(r.FaturacaoMorada), T(r.FaturacaoCodigoPostal), T(r.FaturacaoLocalidade));
+        if (morada is null && cp is null && loc is null) return null;
+        if (nome is { Length: > 120 }) throw new ValidationException("faturacao_nome_invalido", "O nome da faturação é demasiado longo.");
+        if (morada is null or { Length: < 5 or > 200 }) throw new ValidationException("faturacao_morada_invalida", "Escreve a morada de faturação.");
+        if (cp is null || !CodigoPostalRx.IsMatch(cp)) throw new ValidationException("faturacao_cp_invalido", "Código postal da faturação no formato 0000-000.");
+        if (loc is null or { Length: < 2 or > 80 }) throw new ValidationException("faturacao_localidade_invalida", "Escreve a localidade da faturação.");
+        return new MoradaFaturacao(nome is { Length: >= 3 } ? nome : null, morada, cp, loc);
+    }
 
     private static DadosCliente ValidarCliente(CheckoutRequest r)
     {
@@ -303,7 +325,7 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         if (loc.Length is < 2 or > 80) throw new ValidationException("localidade_invalida", "Escreve a localidade.");
         var notas = string.IsNullOrWhiteSpace(r.Notas) ? null : r.Notas.Trim();
         if (notas is { Length: > 500 }) notas = notas[..500];
-        return new DadosCliente(nome, email, tel, nif, morada, cp, loc, notas);
+        return new DadosCliente(nome, email, tel, nif, morada, cp, loc, notas, ValidarFaturacao(r));
     }
 
     private async Task<string> NovaReferenciaAsync(CancellationToken ct)
@@ -539,7 +561,8 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         // Pago no site = entregue ao cliente para efeitos da fatura-recibo (o Moloni só fatura vendas entregues).
         if (venda.Estado != VendaEstado.Entregue)
             await _vendas.MudarEstadoAsync(vendaId, new MudarEstadoVendaRequest(VendaEstado.Entregue, MetodoVenda(e)), ct);
-        var comNif = e.Nif is { } nif ? new MoloniDadosFiscais(nif, e.Nome, e.Morada, e.CodigoPostal, e.Localidade) : null;
+        var comNif = e.Nif is { } nif ? new MoloniDadosFiscais(nif, e.FaturacaoNome ?? e.Nome,
+            e.FaturacaoMorada ?? e.Morada, e.FaturacaoCodigoPostal ?? e.CodigoPostal, e.FaturacaoLocalidade ?? e.Localidade) : null;
         await _moloni.EmitirAsync(vendaId, new MoloniEmitirRequest(MoloniDocumento.FaturaRecibo, PaymentMethod: MetodoVenda(e),
             Notas: $"Encomenda online {e.Referencia} (lopestech.pt/loja)", SemNif: comNif is null, ComNif: comNif), ct);
         await _audit.LogAsync(AuditAction.Update, nameof(EncomendaLoja), e.Id, new { e.Referencia, operation = "fatura_emitida" }, e.TenantId, null, ct);
@@ -644,7 +667,9 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
             var texto = $"{intro}\n\nEncomenda {e.Referencia}\n{linhas}\n  • Envio {Transportadora} — {e.PortesCents / 100m:0.00} €\n"
                 + $"Total: {e.TotalCents / 100m:0.00} €\n\nCliente: {e.Nome}\nTelemóvel: {e.Telefone}\nEmail: {e.Email}"
                 + (e.Nif is null ? "" : $"\nNIF: {e.Nif}")
-                + $"\nMorada: {e.Morada}, {e.CodigoPostal} {e.Localidade}" + (e.Notas is null ? "" : $"\nNota: {e.Notas}")
+                + $"\nMorada: {e.Morada}, {e.CodigoPostal} {e.Localidade}"
+                + (e.FaturacaoMorada is null ? "" : $"\nFaturação: {e.FaturacaoNome ?? e.Nome}, {e.FaturacaoMorada}, {e.FaturacaoCodigoPostal} {e.FaturacaoLocalidade}")
+                + (e.Notas is null ? "" : $"\nNota: {e.Notas}")
                 + "\n\nVer no Mender: https://app.lopestech.pt/loja/encomendas";
             var html = "<pre style=\"font-family:system-ui,sans-serif;font-size:14px;white-space:pre-wrap\">"
                 + System.Net.WebUtility.HtmlEncode(texto) + "</pre>";
@@ -687,5 +712,6 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         e.Transportadora, e.SubtotalCents / 100m, e.PortesCents / 100m, e.TotalCents / 100m,
         e.PagaEm, e.EnviadaEm, e.EntregueEm, e.CanceladaEm, e.NumeroSeguimento, e.VendaId, e.Problema,
         e.Linhas.Select(l => new EncomendaLojaLinhaDto(l.ProdutoLojaId, l.ArtigoId, l.Slug, l.Titulo, l.Quantidade, l.PrecoUnitarioCents / 100m)).ToList(),
-        e.DescontoCents / 100m, e.CodigoDesconto, e.MetodoPagamento, fatura, e.FaturaEnviadaEm);
+        e.DescontoCents / 100m, e.CodigoDesconto, e.MetodoPagamento, fatura, e.FaturaEnviadaEm,
+        e.FaturacaoNome, e.FaturacaoMorada, e.FaturacaoCodigoPostal, e.FaturacaoLocalidade);
 }

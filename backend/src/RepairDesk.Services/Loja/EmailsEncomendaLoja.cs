@@ -241,7 +241,9 @@ public static class EmailsEncomendaLoja
             + $"<p style=\"margin:0;font-size:14px;line-height:1.5\">{H(e.Nome)}<br>{H(e.Morada)}<br>{H(e.CodigoPostal)} {H(e.Localidade)}<br>"
             + $"<span style=\"color:{Cinza}\">{H(e.Transportadora)} · dia útil seguinte ao envio</span></p>";
         var fatura = Titulo("Faturação")
-            + $"<p style=\"margin:0;font-size:14px;line-height:1.5\">{H(e.Nome)}<br>{(e.Nif is null ? "Consumidor final" : $"NIF {H(e.Nif)}")}"
+            + $"<p style=\"margin:0;font-size:14px;line-height:1.5\">{H(e.FaturacaoNome ?? e.Nome)}<br>"
+            + (e.FaturacaoMorada is null ? "" : $"{H(e.FaturacaoMorada)}<br>{H(e.FaturacaoCodigoPostal)} {H(e.FaturacaoLocalidade)}<br>")
+            + $"{(e.Nif is null ? "Consumidor final" : $"NIF {H(e.Nif)}")}"
             + (metodo is null ? "" : $"<br><span style=\"color:{Cinza}\">Pagamento: {metodo}</span>") + "</p>";
         return $"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin:16px 0 6px;background:#F8FAFC;border:1px solid {Linha};border-radius:10px\"><tr>"
             + $"<td class=\"lt-col\" valign=\"top\" width=\"50%\" style=\"padding:14px 16px\">{entrega}</td>"

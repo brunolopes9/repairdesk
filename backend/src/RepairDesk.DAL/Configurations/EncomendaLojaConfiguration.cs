@@ -21,6 +21,10 @@ public class EncomendaLojaConfiguration : IEntityTypeConfiguration<EncomendaLoja
         builder.Property(x => x.CodigoPostal).HasMaxLength(10).IsRequired();
         builder.Property(x => x.Localidade).HasMaxLength(80).IsRequired();
         builder.Property(x => x.Notas).HasMaxLength(500);
+        builder.Property(x => x.FaturacaoNome).HasMaxLength(120);
+        builder.Property(x => x.FaturacaoMorada).HasMaxLength(200);
+        builder.Property(x => x.FaturacaoCodigoPostal).HasMaxLength(10);
+        builder.Property(x => x.FaturacaoLocalidade).HasMaxLength(80);
         builder.Property(x => x.Transportadora).HasMaxLength(60).IsRequired();
         builder.Property(x => x.StripeSessionId).HasMaxLength(255);
         builder.Property(x => x.StripePaymentIntentId).HasMaxLength(255);

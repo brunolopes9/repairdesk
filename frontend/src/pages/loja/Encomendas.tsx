@@ -99,7 +99,7 @@ function Fatura({ e }: { e: Encomenda }) {
   const pedirEmitir = async () => {
     if (await confirm({
       title: `Emitir fatura-recibo de ${e.referencia}?`,
-      description: `${e.nif ? `Com NIF ${e.nif} — ${e.nome}, ${e.morada}, ${e.codigoPostal} ${e.localidade}.` : 'Sem NIF (consumidor final).'}`
+      description: `${e.nif ? `Com NIF ${e.nif} — ${e.faturacaoNome ?? e.nome}, ${e.faturacaoMorada ?? e.morada}, ${e.faturacaoCodigoPostal ?? e.codigoPostal} ${e.faturacaoLocalidade ?? e.localidade}.` : 'Sem NIF (consumidor final).'}`
         + ` Total ${euro(e.total)}${e.desconto > 0 ? `, com ${euro(e.desconto)} de desconto nas linhas` : ''}. Fica comunicada à AT; o cliente só a recebe quando carregares em «Enviar».`,
       confirmLabel: 'Emitir',
     })) emitir.mutate();
@@ -169,7 +169,12 @@ function Cartao({ e }: { e: Encomenda }) {
         <div>
           <p className="font-medium">{e.nome}</p>
           <p className="text-zinc-600">{e.telefone} · {e.email}{e.nif ? ` · NIF ${e.nif}` : ''}</p>
-          <p className="text-zinc-600">{e.morada}, {e.codigoPostal} {e.localidade}</p>
+          <p className="text-zinc-600">{e.faturacaoMorada ? 'Entrega: ' : ''}{e.morada}, {e.codigoPostal} {e.localidade}</p>
+          {e.faturacaoMorada && (
+            <p className="text-zinc-600">
+              Faturação: {e.faturacaoNome ?? e.nome}, {e.faturacaoMorada}, {e.faturacaoCodigoPostal} {e.faturacaoLocalidade}
+            </p>
+          )}
           {e.notas && <p className="mt-1 italic text-zinc-500">«{e.notas}»</p>}
         </div>
         <ul className="space-y-0.5">

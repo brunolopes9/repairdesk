@@ -30,6 +30,11 @@ public class EncomendaLoja : BaseEntity, ITenantEntity
     public required string CodigoPostal { get; set; }
     public required string Localidade { get; set; }
     public string? Notas { get; set; }
+    /// <summary>15/12: morada de faturação diferente da de entrega (null = a mesma). O nome é opcional (null = <see cref="Nome"/>).</summary>
+    public string? FaturacaoNome { get; set; }
+    public string? FaturacaoMorada { get; set; }
+    public string? FaturacaoCodigoPostal { get; set; }
+    public string? FaturacaoLocalidade { get; set; }
 
     public required string Transportadora { get; set; }
     public long PortesCents { get; set; }

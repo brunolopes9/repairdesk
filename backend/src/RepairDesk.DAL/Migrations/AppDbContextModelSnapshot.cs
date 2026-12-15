@@ -1938,6 +1938,22 @@ namespace RepairDesk.DAL.Migrations
                     b.Property<DateTime?>("FaturaEnviadaEm")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("FaturacaoCodigoPostal")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.Property<string>("FaturacaoLocalidade")
+                        .HasMaxLength(80)
+                        .HasColumnType("nvarchar(80)");
+
+                    b.Property<string>("FaturacaoMorada")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("FaturacaoNome")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
