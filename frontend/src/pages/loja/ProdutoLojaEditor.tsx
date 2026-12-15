@@ -106,6 +106,9 @@ function CampoEuros({ value, onChange, disabled, ariaLabel }: {
 
 /** 19/11: a categoria do artigo (Películas, Peças…) diz a categoria da loja — antes vinha sempre a do formulário. */
 function categoriaDoArtigo(cat: string | null | undefined, atual: LojaCategoria): LojaCategoria {
+  // 15/12: um equipamento (telemóvel, computador…) ligado a um artigo do stock continua equipamento — o artigo de um
+  // telemóvel comprado sem fatura vinha na categoria «Peças» e o iPhone passou para /loja/pecas.
+  if (atual === LojaCategoria.Smartphones || atual === LojaCategoria.Computadores || atual === LojaCategoria.Tablets || atual === LojaCategoria.Consolas) return atual;
   const c = (cat ?? '').toLowerCase();
   if (/pel[ií]cul|capa|carregador|cabo|acess|protetor|suporte|powerbank|auricular/.test(c)) return LojaCategoria.Acessorios;
   if (/pe[cç]a|bateria|ecr[aã]|flex/.test(c)) return LojaCategoria.Pecas;

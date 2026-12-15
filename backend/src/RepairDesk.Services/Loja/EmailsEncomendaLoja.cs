@@ -146,27 +146,31 @@ public static class EmailsEncomendaLoja
     {
         var sb = new StringBuilder();
         sb.Append("<!DOCTYPE html><html lang=\"pt\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
-          .Append($"<title>{H(assunto)}</title></head>")
+          .Append($"<title>{H(assunto)}</title>")
+          // Telemóvel (Gmail/Apple Mail aceitam media queries): margens menores, colunas umas por baixo das outras, botão largo.
+          .Append("<style>@media (max-width:520px){.lt-pad{padding-left:18px!important;padding-right:18px!important}"
+              + ".lt-col{display:block!important;width:auto!important;border-left:0!important}.lt-col2{border-top:1px solid #E4E4E7!important}"
+              + ".lt-btn{display:block!important;text-align:center!important}}</style></head>")
           .Append($"<body style=\"margin:0;padding:0;background:#F4F4F5;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:{Texto}\">")
           // Pré-visualização na lista de emails (escondida no corpo).
           .Append($"<div style=\"display:none;max-height:0;overflow:hidden\">{H(titulo)} · encomenda {e.Referencia}{string.Concat(Enumerable.Repeat("&#8199;&#847;", 90))}</div>")
           .Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#F4F4F5\"><tr><td align=\"center\" style=\"padding:24px 12px\">")
           .Append($"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:560px;background:#FFFFFF;border-radius:14px;border:1px solid {Linha}\">")
           // Cabeçalho
-          .Append($"<tr><td style=\"padding:22px 28px 14px;border-bottom:1px solid {Linha}\"><table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr>")
+          .Append($"<tr><td class=\"lt-pad\" style=\"padding:22px 28px 14px;border-bottom:1px solid {Linha}\"><table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr>")
           .Append($"<td><a href=\"https://lopestech.pt\"><img src=\"{Logo}\" width=\"150\" alt=\"LopesTech\" style=\"display:block;border:0;width:150px;height:auto\"></a></td>")
           .Append($"<td align=\"right\" style=\"font-size:12px;color:{Cinza}\">Encomenda<br><b style=\"color:{Texto};font-size:14px\">{e.Referencia}</b></td>")
           .Append("</tr></table></td></tr>")
           // Título + linha temporal
-          .Append($"<tr><td style=\"padding:24px 28px 4px\"><h1 style=\"margin:0 0 18px;font-size:22px;line-height:1.3;color:{Texto}\">{H(titulo)}</h1>")
+          .Append($"<tr><td class=\"lt-pad\" style=\"padding:24px 28px 4px\"><h1 style=\"margin:0 0 18px;font-size:22px;line-height:1.3;color:{Texto}\">{H(titulo)}</h1>")
           .Append(LinhaTemporal(passo))
           .Append("</td></tr>")
           // Corpo
-          .Append($"<tr><td style=\"padding:8px 28px 8px;font-size:15px;line-height:1.55\">{corpo}</td></tr>");
+          .Append($"<tr><td class=\"lt-pad\" style=\"padding:8px 28px 8px;font-size:15px;line-height:1.55\">{corpo}</td></tr>");
         if (mostrarBotao)
-            sb.Append($"<tr><td style=\"padding:8px 28px 24px\">{Botao("Ver a minha encomenda", link)}</td></tr>");
+            sb.Append($"<tr><td class=\"lt-pad\" style=\"padding:8px 28px 24px\">{Botao("Ver a minha encomenda", link)}</td></tr>");
         // Rodapé
-        sb.Append($"<tr><td style=\"padding:22px 28px 8px;border-top:1px solid {Linha};background:#FAFAFA\">")
+        sb.Append($"<tr><td class=\"lt-pad\" style=\"padding:22px 28px 8px;border-top:1px solid {Linha};background:#FAFAFA\">")
           .Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\"><tr>")
           .Append($"<td valign=\"top\" style=\"font-size:13px;line-height:1.55;color:#3F3F46\"><b style=\"font-size:14px;color:{Texto}\">LopesTech</b><br>")
           .Append("Reparação de telemóveis, computadores e consolas<br>")
@@ -179,7 +183,7 @@ public static class EmailsEncomendaLoja
             sb.Append($"<a href=\"{url}\" title=\"{nome}\" style=\"display:inline-block;margin:0 8px 0 0;text-decoration:none\">")
               .Append($"<img src=\"{Site}/assets/email/{icone}.png\" width=\"32\" height=\"32\" alt=\"{nome}\" style=\"display:block;width:32px;height:32px;border:0\"></a>");
         sb.Append("</td></tr></table></td></tr>")
-          .Append($"<tr><td style=\"padding:10px 28px 20px;background:#FAFAFA;border-radius:0 0 14px 14px;font-size:11.5px;line-height:1.5;color:#A1A1AA\">")
+          .Append($"<tr><td class=\"lt-pad\" style=\"padding:10px 28px 20px;background:#FAFAFA;border-radius:0 0 14px 14px;font-size:11.5px;line-height:1.5;color:#A1A1AA\">")
           .Append($"Recebeste este email por causa da encomenda {e.Referencia} em lopestech.pt. Dúvidas? Responde a este email.")
           .Append("</td></tr></table></td></tr></table></body></html>");
         var txt = texto + "\n\n—\nLopesTech · Viseu · WhatsApp 920 182 332 · lopestech.pt/loja";
@@ -223,7 +227,7 @@ public static class EmailsEncomendaLoja
             Fila($"Desconto{(e.CodigoDesconto is null ? "" : $" ({H(e.CodigoDesconto)})")}", $"<span style=\"color:#15803D\">−{Eur(e.DescontoCents / 100m)}</span>");
         Fila($"Envio {H(e.Transportadora)}", Eur(e.PortesCents / 100m));
         sb.Append($"<tr><td style=\"padding:10px 8px 4px 0;font-weight:700;font-size:16px;color:{Texto}\">Total pago</td>")
-          .Append($"<td align=\"right\" style=\"padding:10px 0 4px;font-weight:700;font-size:16px\">{Eur(e.TotalCents / 100m)}</td></tr>");
+          .Append($"<td align=\"right\" style=\"padding:10px 0 4px;font-weight:700;font-size:16px;white-space:nowrap\">{Eur(e.TotalCents / 100m)}</td></tr>");
         sb.Append($"<tr><td colspan=\"2\" style=\"padding:0 0 4px;font-size:12px;color:{Cinza}\">IVA incluído</td></tr>");
         return sb.Append("</table>").ToString();
     }
@@ -240,8 +244,8 @@ public static class EmailsEncomendaLoja
             + $"<p style=\"margin:0;font-size:14px;line-height:1.5\">{H(e.Nome)}<br>{(e.Nif is null ? "Consumidor final" : $"NIF {H(e.Nif)}")}"
             + (metodo is null ? "" : $"<br><span style=\"color:{Cinza}\">Pagamento: {metodo}</span>") + "</p>";
         return $"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"margin:16px 0 6px;background:#F8FAFC;border:1px solid {Linha};border-radius:10px\"><tr>"
-            + $"<td valign=\"top\" width=\"50%\" style=\"padding:14px 16px\">{entrega}</td>"
-            + $"<td valign=\"top\" width=\"50%\" style=\"padding:14px 16px;border-left:1px solid {Linha}\">{fatura}</td></tr></table>";
+            + $"<td class=\"lt-col\" valign=\"top\" width=\"50%\" style=\"padding:14px 16px\">{entrega}</td>"
+            + $"<td class=\"lt-col lt-col2\" valign=\"top\" width=\"50%\" style=\"padding:14px 16px;border-left:1px solid {Linha}\">{fatura}</td></tr></table>";
     }
 
     private static string Miniatura(string slug) => $"{Site}/assets/loja/{Uri.EscapeDataString(slug)}/1-email.jpg";
@@ -253,7 +257,7 @@ public static class EmailsEncomendaLoja
     private static string Botao(string texto, string url, bool secundario = false)
         => secundario
             ? $"<a href=\"{H(url)}\" style=\"display:inline-block;padding:10px 18px;border-radius:9px;border:1px solid {Azul};color:{Azul};font-weight:600;font-size:14px;text-decoration:none\">{H(texto)}</a>"
-            : $"<a href=\"{H(url)}\" style=\"display:inline-block;padding:13px 22px;border-radius:10px;background:{Azul};color:#FFFFFF;font-weight:600;font-size:15px;text-decoration:none\">{H(texto)}</a>";
+            : $"<a class=\"lt-btn\" href=\"{H(url)}\" style=\"display:inline-block;padding:13px 22px;border-radius:10px;background:{Azul};color:#FFFFFF;font-weight:600;font-size:15px;text-decoration:none\">{H(texto)}</a>";
 
     private static string Paragrafo(string html, string? cor = null) => $"<p style=\"margin:0 0 12px;{(cor is null ? "" : $"color:{cor};font-size:14px")}\">{html}</p>";
 
