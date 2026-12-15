@@ -389,6 +389,7 @@ try
     builder.Services.AddScoped<RepairDesk.Services.Loja.INewsletterService, RepairDesk.Services.Loja.NewsletterService>();
     builder.Services.AddScoped<IAlertaStockRepository, RepairDesk.DAL.Persistence.AlertaStockRepository>();
     builder.Services.AddScoped<IVisitasSiteRepository, RepairDesk.DAL.Persistence.VisitasSiteRepository>();
+    builder.Services.AddSingleton<RepairDesk.Services.Loja.PresencaSite>();
     builder.Services.AddScoped<RepairDesk.Services.Loja.IVisitasSiteService, RepairDesk.Services.Loja.VisitasSiteService>();
     builder.Services.AddScoped<RepairDesk.Services.Loja.IAlertaStockService, RepairDesk.Services.Loja.AlertaStockService>();
     builder.Services.AddScoped<RepairDesk.API.Encomendas.IListaEncomendasService, RepairDesk.API.Encomendas.ListaEncomendasService>();

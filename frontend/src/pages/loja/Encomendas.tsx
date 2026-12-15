@@ -9,12 +9,36 @@ import { toast } from '../../lib/toast';
 import { euro } from '../../lib/loja/api';
 import { openPdfInNewTab } from '../../lib/downloadPdf';
 import { moloniApi } from '../../lib/moloni/api';
+import { visitasApi } from '../../lib/loja/visitas';
+import { Percurso } from './visitasUi';
 import { ENCOMENDA_ESTADO_LABEL, EncomendaEstado, encomendasApi, type Encomenda } from '../../lib/loja/encomendas';
 
 const COR: Record<EncomendaEstado, string> = {
   0: 'bg-zinc-100 text-zinc-600', 1: 'bg-amber-100 text-amber-800', 2: 'bg-sky-100 text-sky-800', 3: 'bg-indigo-100 text-indigo-800',
   4: 'bg-emerald-100 text-emerald-800', 5: 'bg-rose-100 text-rose-700', 6: 'bg-zinc-100 text-zinc-500',
 };
+
+/** 15/12: o que o cliente fez no site até encomendar (as visitas do mesmo navegador). */
+function PercursoNoSite({ referencia }: { referencia: string }) {
+  const [aberto, setAberto] = useState(false);
+  const q = useQuery({ queryKey: ['loja', 'visitas', 'encomenda', referencia], queryFn: () => visitasApi.daEncomenda(referencia), enabled: aberto });
+  return (
+    <div className="mt-2 text-sm">
+      <button type="button" className="text-brand-600 hover:underline" aria-expanded={aberto} onClick={() => setAberto((v) => !v)}>
+        {aberto ? 'Esconder o percurso no site' : 'Ver o percurso no site (páginas, tempo, carrinho)'}
+      </button>
+      {aberto && (q.isLoading ? <p className="mt-1 text-zinc-500">A carregar…</p>
+        : q.isError ? <p className="mt-1 text-rose-600">{apiErrorMessage(q.error)}</p>
+        : !q.data?.length ? <p className="mt-1 text-zinc-500">Sem visitas ligadas a esta encomenda (encomendas anteriores a 23/11 ou navegador que bloqueou a medição).</p>
+        : q.data.map((s, i) => (
+          <div key={s} className="mt-2">
+            <p className="text-xs font-medium text-zinc-500">{i === 0 ? 'Visita da encomenda (mais recente)' : `Visita anterior ${i}`}</p>
+            <Percurso sessao={s} />
+          </div>
+        )))}
+    </div>
+  );
+}
 
 const data = (iso: string | null) => (iso ? new Date(iso).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '');
 
@@ -188,6 +212,7 @@ function Cartao({ e }: { e: Encomenda }) {
         {e.metodoPagamento && ` · ${e.metodoPagamento === 'mbway' ? 'MB WAY' : e.metodoPagamento === 'mb' ? 'Multibanco' : 'cartão'}`}
         {e.vendaId && <> · <Link className="text-brand-600 hover:underline" to={`/vendas/${e.vendaId}`}>ver venda</Link></>}
       </p>
+      <PercursoNoSite referencia={e.referencia} />
       <Fatura e={e} />
       {(e.estado === EncomendaEstado.Paga || e.estado === EncomendaEstado.EmPreparacao || e.estado === EncomendaEstado.Enviada) && (
         <div className="mt-3 flex flex-wrap items-center gap-2">

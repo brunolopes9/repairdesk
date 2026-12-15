@@ -20,6 +20,14 @@ public class VisitasSiteRepository : IVisitasSiteRepository
     public async Task<IReadOnlyList<EventoSite>> DaSessaoAsync(string sessao, CancellationToken ct = default)
         => await _db.EventosSite.AsNoTracking().Where(e => e.Sessao == sessao).OrderBy(e => e.CreatedAt).Take(2000).ToListAsync(ct);
 
+    public async Task<IReadOnlyList<string>> SessoesDaEncomendaAsync(string referencia, int max, CancellationToken ct = default)
+    {
+        var visitantes = _db.EventosSite.Where(e => e.Encomenda == referencia).Select(e => e.Visitante);
+        return await _db.EventosSite.AsNoTracking().Where(e => visitantes.Contains(e.Visitante))
+            .GroupBy(e => e.Sessao).Select(g => new { g.Key, Fim = g.Max(e => e.CreatedAt) })
+            .OrderByDescending(x => x.Fim).Take(max).Select(x => x.Key).ToListAsync(ct);
+    }
+
     public Task<int> ApagarDoVisitanteAsync(string visitante, CancellationToken ct = default)
         => _db.EventosSite.Where(e => e.Visitante == visitante).ExecuteDeleteAsync(ct);
 

@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using RepairDesk.Core.Abstractions;
 using RepairDesk.Core.Entities;
 using RepairDesk.Core.Exceptions;
+using RepairDesk.Services.Push;
 
 namespace RepairDesk.Services.Loja;
 
@@ -45,6 +46,10 @@ public interface IVisitasSiteService
     Task<VisitasResumoDto> ResumoAsync(DateOnly de, DateOnly ate, CancellationToken ct = default);
     Task<IReadOnlyList<SessaoVisitaDto>> SessoesAsync(DateOnly de, DateOnly ate, CancellationToken ct = default);
     Task<IReadOnlyList<EventoVisitaDto>> SessaoAsync(string sessao, CancellationToken ct = default);
+    /// <summary>15/12: quem está no site agora (memória, sem base de dados).</summary>
+    IReadOnlyList<PresencaDto> Agora();
+    /// <summary>15/12: as visitas de quem fez a encomenda (para ver o percurso a partir da encomenda).</summary>
+    Task<IReadOnlyList<string>> SessoesDaEncomendaAsync(string referencia, CancellationToken ct = default);
     /// <summary>«Fui eu»: apaga esta visita e todas as outras do mesmo visitante. Devolve quantos eventos saíram.</summary>
     Task<int> NaoContarAsync(string sessao, CancellationToken ct = default);
 }
@@ -64,12 +69,22 @@ public sealed partial class VisitasSiteService : IVisitasSiteService
 
     private readonly IVisitasSiteRepository _repo;
     private readonly ITenantContext _tenant;
+    private readonly PresencaSite? _presenca;
+    private readonly IStaffPushQueue? _push;
 
-    public VisitasSiteService(IVisitasSiteRepository repo, ITenantContext tenant)
+    public VisitasSiteService(IVisitasSiteRepository repo, ITenantContext tenant, PresencaSite? presenca = null, IStaffPushQueue? push = null)
     {
         _repo = repo;
         _tenant = tenant;
+        _presenca = presenca;
+        _push = push;
     }
+
+    public IReadOnlyList<PresencaDto> Agora()
+        => _presenca?.Agora(_tenant.TenantId ?? throw new ValidationException("sem_empresa", "Sem empresa."), DateTime.UtcNow) ?? [];
+
+    public Task<IReadOnlyList<string>> SessoesDaEncomendaAsync(string referencia, CancellationToken ct = default)
+        => _repo.SessoesDaEncomendaAsync((referencia ?? "").Trim().ToUpperInvariant(), 10, ct);
 
     public async Task<int> RegistarAsync(EventosSiteRequest req, string? userAgent, string? cliente, CancellationToken ct = default)
     {
@@ -84,9 +99,17 @@ public sealed partial class VisitasSiteService : IVisitasSiteService
         foreach (var (e, i) in req.E.Take(MaxEventosPorPedido).Select((e, i) => (e, i)))
         {
             var tipo = (e.T ?? "").Trim().ToLowerInvariant();
-            if (!Tipos.Contains(tipo)) continue;
+            var ativo = tipo == "ativo"; // 15/12: sinal de presença (a cada 20 s) — só para o «Agora no site», não se guarda
+            if (!ativo && !Tipos.Contains(tipo)) continue;
             var (caminho, query) = Partir(e.U);
             var (origem, campanha) = tipo == "pagina" ? Origem(e.R, query) : (null, null);
+            if (_presenca is not null)
+            {
+                var abriuCheckout = _presenca.Registar(tenantId, sessao, visitante, tipo, Cortar(caminho, 300), Cortar(e.Ti, 200),
+                    e.Val is >= 0 and < 100_000 ? e.Val : null, Cortar(e.Rf, 20), Cortar(cliente, 120), dispositivo, sistema, origem, agora);
+                if (abriuCheckout) await AvisarCheckout(tenantId, cliente, e.Val, ct);
+            }
+            if (ativo) continue;
             eventos.Add(new EventoSite
             {
                 TenantId = tenantId,
@@ -120,6 +143,19 @@ public sealed partial class VisitasSiteService : IVisitasSiteService
         await _repo.AdicionarAsync(eventos, ct);
         await _repo.SaveAsync(ct);
         return eventos.Count;
+    }
+
+    /// <summary>Push ao dono quando alguém abre o checkout (uma vez por visita) — para acompanhar a compra ao vivo.</summary>
+    private async Task AvisarCheckout(Guid tenantId, string? cliente, decimal? valor, CancellationToken ct)
+    {
+        if (_push is null) return;
+        try
+        {
+            var quem = string.IsNullOrWhiteSpace(cliente) ? "Um visitante" : cliente.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];
+            await _push.EnqueueAsync(new StaffPushJob(tenantId, $"🛒 {quem} está a finalizar uma compra",
+                (valor is > 0 ? $"Carrinho de {valor:0.00} € · " : "") + "vê ao vivo em Visitas", "/loja/visitas", "loja-checkout"), ct);
+        }
+        catch { /* um aviso falhado nunca estraga o registo das visitas */ }
     }
 
     public async Task<VisitasResumoDto> ResumoAsync(DateOnly de, DateOnly ate, CancellationToken ct = default)

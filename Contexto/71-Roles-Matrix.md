@@ -1,6 +1,6 @@
 # 71 - Matriz de Roles / Authz
 
-<!-- roles-matrix-snapshot:f3399ec9ddc4b55f -->
+<!-- roles-matrix-snapshot:c37cb7638debc0dd -->
 
 Documento gerado para Sprint 239 e estendido em Sprint 243 (Doc 72 Fase A). A snapshot acima e a
 tabela abaixo devem ser actualizadas sempre que um controller, rota, verbo HTTP ou atributo
@@ -140,3 +140,4 @@ Para a matriz exaustiva, o teste `RolesMatrixDocTests` calcula a snapshot por re
 > Nov/2026 (23/11): `GET api/public/loja/{slug}/pagamentos` — público (métodos do checkout: MB WAY e Multibanco no site, «link» para cartão/Apple/Google Pay).
 > Nov/2026 (23/11): `GET/POST api/public/loja/{slug}/conta/provedores|social` — público (entrar com Google/Facebook); `GET/PUT api/loja/produtos/login-social` — `Admin`.
 > Nov/2026 (26/11): `DELETE api/loja/visitas/sessoes/{sessao}` — só Admin («Fui eu — não contar»: apaga as visitas desse visitante).
+> Dez/2026 (15/12): `GET api/loja/visitas/agora` e `GET api/loja/visitas/encomenda/{referencia}` — só Admin (quem está no site agora; percurso de quem fez a encomenda).

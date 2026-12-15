@@ -28,6 +28,15 @@ public sealed class VisitasSiteController : ControllerBase
         return Ok(await _visitas.SessoesAsync(d, a, ct));
     }
 
+    /// <summary>15/12: quem está no site agora — página atual, há quanto tempo, carrinho/checkout (atualiza a cada 20 s).</summary>
+    [HttpGet("agora")]
+    public ActionResult<IReadOnlyList<PresencaDto>> Agora() => Ok(_visitas.Agora());
+
+    /// <summary>15/12: as visitas de quem fez a encomenda (a mais recente primeiro).</summary>
+    [HttpGet("encomenda/{referencia}")]
+    public async Task<ActionResult<IReadOnlyList<string>>> DaEncomenda(string referencia, CancellationToken ct)
+        => Ok(await _visitas.SessoesDaEncomendaAsync(referencia, ct));
+
     [HttpGet("sessoes/{sessao}")]
     public async Task<ActionResult<IReadOnlyList<EventoVisitaDto>>> Sessao(string sessao, CancellationToken ct)
         => Ok(await _visitas.SessaoAsync(sessao, ct));

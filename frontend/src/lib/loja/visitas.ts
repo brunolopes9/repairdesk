@@ -92,7 +92,33 @@ export interface EventoVisita {
 
 const qs = (de: string, ate: string) => `de=${encodeURIComponent(de)}&ate=${encodeURIComponent(ate)}`;
 
+/** 15/12: quem está no site agora (memória do servidor; atualiza a cada 20 s). */
+export interface Presenca {
+  sessao: string;
+  visitante: string;
+  cliente: string | null;
+  caminho: string | null;
+  titulo: string | null;
+  paginaDesde: string;
+  inicio: string;
+  ultimoSinal: string;
+  paginas: number;
+  dispositivo: string | null;
+  sistema: string | null;
+  origem: string | null;
+  carrinho: boolean;
+  checkout: boolean;
+  pagamento: boolean;
+  comprou: boolean;
+  valor: number | null;
+  encomenda: string | null;
+  ativo: boolean;
+}
+
 export const visitasApi = {
+  agora: () => api.get<Presenca[]>('/loja/visitas/agora').then((r) => r.data),
+  /** As visitas de quem fez a encomenda (a mais recente primeiro). */
+  daEncomenda: (referencia: string) => api.get<string[]>(`/loja/visitas/encomenda/${encodeURIComponent(referencia)}`).then((r) => r.data),
   resumo: (de: string, ate: string) => api.get<VisitasResumo>(`/loja/visitas/resumo?${qs(de, ate)}`).then((r) => r.data),
   sessoes: (de: string, ate: string) => api.get<SessaoVisita[]>(`/loja/visitas/sessoes?${qs(de, ate)}`).then((r) => r.data),
   /** «Fui eu»: apaga esta visita e todas as do mesmo visitante. */
