@@ -56,6 +56,34 @@ public static class IvaEngine
             ivaAPagar, custoDasPecas, lucro);
     }
 
+    /// <summary>
+    /// 15/12/2026: regime especial da margem — bens em segunda mão comprados a particulares (DL 199/96). O IVA não
+    /// incide sobre o preço mas sobre a margem (venda − compra), que já o inclui: IVA = margem × t/(1+t). Calculado
+    /// bem a bem: margem negativa → IVA 0 (não abate a outras vendas). Não há IVA de compra a deduzir.
+    /// </summary>
+    public static CalculoVenda VendaMargem(int quantidade, decimal valorCobradoComIva, decimal precoPago, decimal taxaIvaVenda)
+    {
+        var custo = quantidade * precoPago;
+        var margem = valorCobradoComIva - custo;
+        var iva = margem > 0 ? Euros(margem * taxaIvaVenda / (1 + taxaIvaVenda)) : 0m;
+        return new CalculoVenda(valorCobradoComIva, valorCobradoComIva - iva, iva, 0m, iva, custo, valorCobradoComIva - custo - iva);
+    }
+
+    /// <summary>15/12: simulação por unidade de um bem em margem — o lucro (sem IVA) é a margem antes do IVA.</summary>
+    public static CalculoUnidade UnidadeMargem(decimal precoPago, decimal lucroSemIva, decimal taxaIvaVenda)
+    {
+        var iva = lucroSemIva > 0 ? lucroSemIva * taxaIvaVenda : 0m;
+        var final = precoPago + lucroSemIva + iva;
+        return new CalculoUnidade(precoPago, 0m, 0m, lucroSemIva, lucroSemIva + iva, final - iva, iva, final, iva, lucroSemIva);
+    }
+
+    /// <summary>Base tributável da margem (sem IVA) — campo 3 da declaração periódica.</summary>
+    public static decimal BaseMargem(decimal valorCobradoComIva, decimal custo, decimal taxaIvaVenda)
+    {
+        var margem = valorCobradoComIva - custo;
+        return margem > 0 ? margem - Euros(margem * taxaIvaVenda / (1 + taxaIvaVenda)) : 0m;
+    }
+
     /// <summary>Reconciliação de um documento: linhas + portes vs total impresso (SPEC §2.2, tolerância 0,01 €).</summary>
     public static Reconciliacao Reconciliar(decimal totalLinhasPago, decimal portesPagos, decimal? totalDocumento)
     {

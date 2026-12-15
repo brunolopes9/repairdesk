@@ -44,6 +44,8 @@ export interface CompraLinha {
   portesUnidade?: number;
   /** Sprint 589: vendas que tiraram unidades deste lote, com o lucro real (depois da peça e do IVA). */
   vendas?: CompraLinhaVenda[] | null;
+  /** 15/12: IMEI do equipamento (regime da margem). */
+  imei?: string | null;
 }
 
 export interface CompraDocumento {
@@ -72,6 +74,8 @@ export interface CompraDocumento {
   linhas: CompraLinha[];
   /** 30/11: stock anterior ao início de atividade (sem fatura, sem IVA de entrada, fora do apuramento). */
   stockInicial?: boolean;
+  /** 15/12: compra a particular de bens em segunda mão — regime da margem (DL 199/96). */
+  regimeMargem?: boolean;
 }
 
 export interface CompraLinhaWrite {
@@ -86,6 +90,8 @@ export interface CompraLinhaWrite {
   localizacao: string | null;
   /** Sprint 581: SKU do fornecedor (liga sozinho ao artigo já conhecido). */
   skuFornecedor?: string | null;
+  /** 15/12: IMEI (obrigatório em regime da margem). */
+  imei?: string | null;
 }
 
 export interface CompraDocumentoWrite {
@@ -104,6 +110,8 @@ export interface CompraDocumentoWrite {
   corrigirDadosDaFatura?: boolean;
   /** 30/11: stock anterior ao início de atividade. */
   stockInicial?: boolean;
+  /** 15/12: compra a particular — regime da margem. */
+  regimeMargem?: boolean;
 }
 
 export interface CompraFiltro {
@@ -158,6 +166,8 @@ export interface InventarioLinha {
   artigoNome?: string | null;
   /** 18/11: portes da compra que cabem a uma unidade (repartidos pelo valor). */
   portesUnidade?: number;
+  /** 15/12: lote em regime da margem (usado comprado a particular). */
+  regimeMargem?: boolean;
 }
 
 export interface ResumoColuna {

@@ -563,6 +563,7 @@ public class VendaService : IVendaService
     {
         item.CustoUnitarioPago = lote?.PrecoUnitarioPago;
         item.TaxaIvaCompra = lote?.TaxaIvaCompra;
+        item.RegimeMargem = lote?.Documento?.RegimeMargem == true;
         // 20/11 (Bruno): os portes da compra entram no custo de cada unidade (divididos por igual).
         var doc = lote?.Documento;
         var unidades = doc?.Linhas?.Sum(x => x.Quantidade) ?? 0;
@@ -655,7 +656,9 @@ public class VendaService : IVendaService
     {
         if (foraApuramento || i.PorFora)
             return IvaEngine.VendaPorTotal(i.Quantidade, i.CobradoCents / 100m, i.CustoUnitarioPago ?? 0m, 0m, 0m);
-        var c = IvaEngine.VendaPorTotal(i.Quantidade, i.TotalCents / 100m, i.CustoUnitarioPago ?? 0m, i.TaxaIvaCompra ?? 0m, i.IvaRate / 100m);
+        var c = i.RegimeMargem
+            ? IvaEngine.VendaMargem(i.Quantidade, i.TotalCents / 100m, i.CustoUnitarioPago ?? 0m, i.IvaRate / 100m)
+            : IvaEngine.VendaPorTotal(i.Quantidade, i.TotalCents / 100m, i.CustoUnitarioPago ?? 0m, i.TaxaIvaCompra ?? 0m, i.IvaRate / 100m);
         if (i.PortesUnitarioSemIva is > 0 and var pu) c = c with { Lucro = c.Lucro - Math.Round(i.Quantidade * pu, 2) };
         if (i.PorForaCents <= 0) return c;
         // Sprint 680: a parte por fora não tem IVA — entra inteira no cobrado e no lucro (o custo já está no faturado).
@@ -789,7 +792,7 @@ public class VendaService : IVendaService
             var c = Calcular(i, venda.ForaApuramento);
             return new VendaItemDto(i.Id, i.CompraLinhaId, i.Descricao, i.Quantidade, i.PrecoUnitarioCents, i.DescontoCents,
                 i.IvaRate, i.TotalCents, CalculateIvaCents(i, venda.ForaApuramento), i.Imei, i.CustoUnitarioPago, i.TaxaIvaCompra,
-                c.CustoDasPecas, c.IvaAPagarEstado, c.Lucro, i.Encomenda, i.EncomendaNota, i.PorFora, i.PorForaCents, i.PortesUnitario);
+                c.CustoDasPecas, c.IvaAPagarEstado, c.Lucro, i.Encomenda, i.EncomendaNota, i.PorFora, i.PorForaCents, i.PortesUnitario, i.RegimeMargem);
         }).ToList();
 
         return new VendaDto(

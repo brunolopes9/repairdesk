@@ -55,5 +55,8 @@ public class CompraLinha : BaseEntity, ITenantEntity
     /// </summary>
     public bool PecaReparacao { get; set; }
 
+    /// <summary>15/12: IMEI do equipamento (obrigatório nas compras em regime da margem — identifica o bem).</summary>
+    public string? Imei { get; set; }
+
     public int QuantidadeEmStock => Quantidade - QuantidadeVendida - QuantidadeAbatida;
 }

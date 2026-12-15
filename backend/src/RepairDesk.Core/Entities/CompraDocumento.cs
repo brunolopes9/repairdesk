@@ -62,6 +62,13 @@ public class CompraDocumento : BaseEntity, ITenantEntity
     /// </summary>
     public bool StockInicial { get; set; }
 
+    /// <summary>
+    /// 15/12/2026 (Bruno): compra a um PARTICULAR de bens em segunda mão (telemóveis usados) — regime da margem
+    /// (DL 199/96). Sem IVA de compra; o <see cref="NumeroFatura"/> é o nº da declaração de venda assinada pelo
+    /// particular (prova da compra, IV 29562). As vendas destes lotes pagam IVA só sobre a margem.
+    /// </summary>
+    public bool RegimeMargem { get; set; }
+
     public bool FaturaEmFalta => !StockInicial && string.IsNullOrWhiteSpace(NumeroFatura);
 
     /// <summary>Autoliquidação UE só para compras reais a fornecedores intracomunitários (o stock inicial não tem IVA nenhum).</summary>

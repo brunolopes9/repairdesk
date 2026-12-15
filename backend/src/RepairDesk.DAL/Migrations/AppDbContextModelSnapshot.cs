@@ -1341,6 +1341,9 @@ namespace RepairDesk.DAL.Migrations
                         .HasPrecision(12, 4)
                         .HasColumnType("decimal(12,4)");
 
+                    b.Property<bool>("RegimeMargem")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("StockInicial")
                         .HasColumnType("bit");
 
@@ -1400,6 +1403,10 @@ namespace RepairDesk.DAL.Migrations
                         .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Imei")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
@@ -4518,6 +4525,9 @@ namespace RepairDesk.DAL.Migrations
 
                     b.Property<int>("Quantidade")
                         .HasColumnType("int");
+
+                    b.Property<bool>("RegimeMargem")
+                        .HasColumnType("bit");
 
                     b.Property<decimal?>("TaxaIvaCompra")
                         .HasPrecision(5, 4)

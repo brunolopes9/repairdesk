@@ -651,6 +651,9 @@ public partial class MoloniService : IMoloniService
     }
 
     /// <summary>Linhas da venda → produtos Moloni (preço SEM IVA, IVA da linha ou motivo de isenção).</summary>
+    /// <summary>Código AT da isenção «Regime da margem de lucro – Bens em segunda mão» (DL 199/96).</summary>
+    public const string MotivoMargem = "M13";
+
     private async Task<List<Dictionary<string, object?>>> LinhasAsync(string key, int companyId, MoloniConfig cfg, Tenant t, Venda venda,
         string? motivoIsencao, CancellationToken ct)
     {
@@ -660,7 +663,9 @@ public partial class MoloniService : IMoloniService
         // Sprint 642: só o que é faturado — as linhas «por fora» ficam no Mender.
         foreach (var item in venda.Items.Where(i => !i.PorFora).OrderBy(i => i.Ordem).ThenBy(i => i.CreatedAt))
         {
-            var taxa = item.IvaRate;
+            // 15/12: bem em segunda mão (regime da margem) — a fatura não discrimina IVA: preço inteiro + motivo M13.
+            var margem = item.RegimeMargem;
+            var taxa = margem ? 0m : item.IvaRate;
             var fator = 1m + taxa / 100m;
             var bruto = item.Quantidade * item.PrecoUnitarioCents;
             var linha = new Dictionary<string, object?>
@@ -679,6 +684,11 @@ public partial class MoloniService : IMoloniService
                 if (!cfg.Impostos.TryGetValue(chave, out var taxId))
                     throw new ValidationException("taxa_sem_imposto", $"O Moloni ON não tem o IVA {chave}% configurado.");
                 linha["taxes"] = new[] { new { taxId, value = taxa, ordering = 1, cumulative = false } };
+            }
+            else if (margem)
+            {
+                linha["taxes"] = Array.Empty<object>();
+                linha["exemptionReason"] = MotivoMargem;
             }
             else
             {

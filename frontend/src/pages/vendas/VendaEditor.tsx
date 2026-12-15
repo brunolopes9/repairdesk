@@ -63,6 +63,8 @@ interface LinhaForm {
   portesUnit?: number;
   /** 19/11: lote de fornecedor da UE (autoliquidação) — a fatura não traz IVA, o custo é o mesmo com e sem IVA. */
   autoliqUe?: boolean;
+  /** 15/12: lote em regime da margem — IVA = (venda − compra) × 23/123. */
+  margem?: boolean;
   maxStock: number | null;
   /** Sprint 594: peça que ainda não há (por encomendar/encomendada) — custo estimado c/ IVA e nota. */
   encomenda: PecaEncomendaEstado | null;
@@ -169,6 +171,7 @@ function linhasFrom(v: Venda): LinhaForm[] {
     custoUnit: i.custoUnitarioPago ?? 0,
     taxaCompra: i.taxaIvaCompra ?? 0,
     portesUnit: i.portesUnitario ?? 0,
+    margem: !!i.regimeMargem,
     maxStock: null,
     encomenda: i.encomenda ?? null,
     custo: i.encomenda != null && i.custoUnitarioPago != null ? fmt2(i.custoUnitarioPago) : '',
@@ -234,6 +237,11 @@ export default function VendaEditor() {
     const taxaVenda = l.porFora ? 0 : (parseDecimal(l.iva) ?? IVA_NORMAL) / 100;
     // 22/11 (Bruno): os portes da compra fazem parte do custo — lucro 0 = vender exatamente ao custo (com portes).
     const portesSemIva = l.compraLinhaId ? (l.portesUnit ?? 0) / (1 + (l.porFora ? 0 : taxaCompra)) : 0;
+    if (l.margem && !l.porFora) {
+      // Margem: lucro = (preço − custo) − IVA da margem → preço = custo + lucro × (1 + taxa).
+      setLinha(l.key, { preco: fmt2(Math.max(0, custoUnit + (l.portesUnit ?? 0) + v * (1 + taxaVenda))) });
+      return;
+    }
     const semIvaUn = Math.max(0, custoSemIva + portesSemIva + v);
     setLinha(l.key, { preco: fmt2(l.porFora || semIva ? semIvaUn : semIvaUn * (1 + taxaVenda)) });
   }
@@ -319,7 +327,11 @@ export default function VendaEditor() {
       const servico = !l.compraLinhaId && l.encomenda == null;
       const { custoUnit: custo, taxaCompra: taxa } = custoDaLinha(l);
       const ivaVenda = l.porFora ? 0 : (parseDecimal(l.iva) ?? IVA_NORMAL) / 100;
-      const pv = previewVenda(qtd, total, custo, l.porFora ? 0 : taxa, ivaVenda);
+      // 15/12: regime da margem — IVA só sobre (total − custo), margem negativa = 0 (espelha IvaEngine.VendaMargem).
+      const pv = l.margem && !l.porFora
+        ? (() => { const c = qtd * custo; const m = total - c; const iva = m > 0 ? Math.round(m * ivaVenda / (1 + ivaVenda) * 100) / 100 : 0;
+            return { ivaVenda: iva, ivaAPagar: iva, custo: c, lucro: total - c - iva }; })()
+        : previewVenda(qtd, total, custo, l.porFora ? 0 : taxa, ivaVenda);
       // 20/11 (Bruno): os portes da compra (divididos por igual) contam no custo; no lucro sai a parte sem IVA dedutível.
       const portes = l.compraLinhaId ? qtd * (l.portesUnit ?? 0) : 0;
       const portesSemIva = portes / (1 + (l.porFora ? 0 : taxa));
@@ -575,7 +587,7 @@ export default function VendaEditor() {
       const key = aSubstituir;
       setASubstituir(null);
       setLinhas((ls) => ls.map((l) => (l.key === key ? {
-        ...l, compraLinhaId: lote.linhaId, custoUnit: lote.precoUnitarioPago, taxaCompra: lote.taxaIvaCompra, portesUnit: lote.portesUnidade ?? 0, autoliqUe: lote.autoliquidacaoUe,
+        ...l, compraLinhaId: lote.linhaId, custoUnit: lote.precoUnitarioPago, taxaCompra: lote.taxaIvaCompra, portesUnit: lote.portesUnidade ?? 0, autoliqUe: lote.autoliquidacaoUe, margem: !!lote.regimeMargem,
         maxStock: lote.quantidadeEmStock, encomenda: null, custo: '', nota: '', iva: String(IVA_NORMAL),
       } : l)));
       setPickerOpen(false);
@@ -588,6 +600,7 @@ export default function VendaEditor() {
       id: null,
       compraLinhaId: lote.linhaId,
       portesUnit: lote.portesUnidade ?? 0,
+      margem: !!lote.regimeMargem,
       autoliqUe: lote.autoliquidacaoUe,
       // Sprint 585: o que sai na fatura, em português ("Ecrã iPhone 14 Pro Max") — editável; o texto do fornecedor fica no lote.
       descricao: comPrefixo(lote.textoVenda ?? lote.descricao, tipo),
@@ -883,6 +896,10 @@ export default function VendaEditor() {
                                 {l.autoliqUe || l.taxaCompra === 0
                                   ? <span title="Fornecedor da UE: a fatura vem sem IVA (autoliquidação — o IVA declara-se e deduz-se na mesma declaração, não te custa nada). O teu custo é este valor."> · fornecedor UE, sem IVA na fatura</span>
                                   : <> (c/ IVA) · {formatEur(l.custoUnit / (1 + l.taxaCompra))} s/ IVA</>}
+                                {l.margem && (
+                                  <span className="mr-1 inline-block rounded-full bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-800 dark:bg-violet-950/50 dark:text-violet-300"
+                                    title="Usado comprado a particular: IVA só sobre a margem; na fatura sai «Regime da margem de lucro – Bens em segunda mão» (M13)">Margem</span>
+                                )}
                                 {(l.portesUnit ?? 0) > 0 && (
                                   <span className="ml-1 font-semibold text-amber-700 dark:text-amber-300" title="Parte dos portes da compra que cabe a esta unidade — conta com isto no preço">
                                     + {formatEur(l.portesUnit!)} portes

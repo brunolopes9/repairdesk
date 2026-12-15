@@ -35,7 +35,9 @@ public sealed record CompraLinhaDto(
     /// <summary>18/11: portes da compra que cabem a uma unidade (repartidos pelo valor). Informativo.</summary>
     decimal PortesUnidade = 0m,
     /// <summary>Sprint 589: as vendas que tiraram unidades deste lote, com o lucro real de cada uma.</summary>
-    IReadOnlyList<CompraLinhaVendaDto>? Vendas = null);
+    IReadOnlyList<CompraLinhaVendaDto>? Vendas = null,
+    /// <summary>15/12: IMEI do equipamento (compras em regime da margem).</summary>
+    string? Imei = null);
 
 /// <summary>Sprint 589: uma venda de um lote — preço cobrado (c/ IVA) e lucro real (depois da peça e do IVA).</summary>
 public sealed record CompraLinhaVendaDto(Guid VendaId, int Numero, DateTime Data, int Quantidade, decimal TotalComIva, decimal Lucro,
@@ -65,7 +67,9 @@ public sealed record CompraDocumentoDto(
     bool TemDiferenca,
     IReadOnlyList<CompraLinhaDto> Linhas,
     /// <summary>30/11: stock anterior ao início de atividade (sem fatura, sem IVA de entrada).</summary>
-    bool StockInicial = false);
+    bool StockInicial = false,
+    /// <summary>15/12: compra a particular em regime da margem (nº da fatura = nº da declaração de venda).</summary>
+    bool RegimeMargem = false);
 
 public sealed record CompraLinhaWriteRequest(
     Guid? Id,
@@ -82,7 +86,9 @@ public sealed record CompraLinhaWriteRequest(
     /// <summary>Sprint 581: artigo da loja a que o lote fica ligado. Null = automático (SKU/descrição já conhecidos) ou mantém.</summary>
     Guid? ArtigoId = null,
     /// <summary>Sprint 581: peça de reparação (sem artigo). Null = mantém.</summary>
-    bool? PecaReparacao = null);
+    bool? PecaReparacao = null,
+    /// <summary>15/12: IMEI (obrigatório em regime da margem).</summary>
+    string? Imei = null);
 
 public sealed record CompraDocumentoWriteRequest(
     Guid FornecedorId,
@@ -101,7 +107,9 @@ public sealed record CompraDocumentoWriteRequest(
     // leitura (só Admin, fica na auditoria).
     bool CorrigirDadosDaFatura = false,
     // 30/11: stock comprado antes do início de atividade — sem nº de fatura, IVA de compra 0 %, fora do apuramento.
-    bool StockInicial = false);
+    bool StockInicial = false,
+    // 15/12: compra a um particular de bens em segunda mão — regime da margem (DL 199/96).
+    bool RegimeMargem = false);
 
 public sealed record CompraDuplicadoDto(Guid Id, DateTime Data, string? NumeroFatura, string? NumerosEncomenda);
 
@@ -137,7 +145,9 @@ public sealed record InventarioLinhaDto(
     bool AutoliquidacaoUe = false,
     string? ArtigoNome = null,
     /// <summary>18/11: portes da compra que cabem a uma unidade (repartidos pelo valor). Informativo.</summary>
-    decimal PortesUnidade = 0m);
+    decimal PortesUnidade = 0m,
+    /// <summary>15/12: lote comprado a particular em regime da margem.</summary>
+    bool RegimeMargem = false);
 
 /// <summary>
 /// Sprint 671: muda só o preço de um lote (lucro por unidade, s/ IVA). Não é dado da fatura — muda sempre.

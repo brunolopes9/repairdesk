@@ -173,6 +173,7 @@ public class CompraService : ICompraService
             linha.Localizacao = Clean(l.Localizacao, 100);
             linha.SkuFornecedor = CleanSku(l.SkuFornecedor) ?? linha.SkuFornecedor;
             if (l.PecaReparacao is { } peca) linha.PecaReparacao = peca;
+            linha.Imei = l.Imei;
             ligar.Add((linha, l));
         }
         await LigarArtigosAsync(ligar, fornecedor, ct);
@@ -264,7 +265,7 @@ public class CompraService : ICompraService
                 l.Descricao, l.Localizacao, q, l.PrecoUnitarioPago,
                 q * l.PrecoUnitarioPago, q * u.CustoSemIva, u.PrecoFinalComIva, q * u.LucroQueSobra, q * u.IvaAPagarEstado, l.TaxaIvaCompra, l.ArtigoId, l.Artigo?.Sku, PrecoArtigo(l) is { } pa ? pa / 100m : null, TextoVenda(l),
                 l.LucroUnitario, doc.Autoliquidacao, l.Artigo?.Nome,
-                PortesDoDocumento(doc, unidadesPorDoc.GetValueOrDefault(doc.Id)));
+                PortesDoDocumento(doc, unidadesPorDoc.GetValueOrDefault(doc.Id)), doc.RegimeMargem);
         }).ToList();
     }
 
@@ -357,12 +358,33 @@ public class CompraService : ICompraService
 
     /// <summary>30/11: no stock inicial não há fatura nem IVA de entrada — qualquer valor que venha é ignorado.</summary>
     private static CompraDocumentoWriteRequest Normalizar(CompraDocumentoWriteRequest req)
-        => !req.StockInicial ? req : req with
+    {
+        if (req.StockInicial && req.RegimeMargem)
+            throw new ValidationException("margem_stock_inicial", "Escolhe «Stock anterior à atividade» OU «Compra a particular (regime da margem)», não os dois.");
+        if (req.RegimeMargem)
+        {
+            // 15/12: o particular não cobra IVA — nada a deduzir; o IMEI identifica cada bem (prova da compra).
+            var linhas = req.Linhas?.Select(l => l with { TaxaIvaCompra = 0m, Imei = NormalizarImei(l.Imei) }).ToList() ?? [];
+            if (linhas.Any(l => l.Quantidade != 1))
+                throw new ValidationException("margem_uma_unidade", "Em regime da margem cada telemóvel é uma linha (quantidade 1) com o seu IMEI.");
+            return req with { PortesIva = 0m, Linhas = linhas };
+        }
+        return !req.StockInicial ? req : req with
         {
             NumeroFatura = null,
             PortesIva = 0m,
             Linhas = req.Linhas?.Select(l => l with { TaxaIvaCompra = 0m }).ToList() ?? [],
         };
+    }
+
+    private static string? NormalizarImei(string? imei)
+    {
+        if (string.IsNullOrWhiteSpace(imei)) return null;
+        var n = RepairDesk.Common.Helpers.ImeiValidator.Normalize(imei);
+        if (string.IsNullOrEmpty(n) || !RepairDesk.Common.Helpers.ImeiValidator.IsValid(n))
+            throw new ValidationException("imei_invalido", $"IMEI inválido: {imei.Trim()} — confirma os 15 dígitos (*#06#).");
+        return n;
+    }
 
     private static (string? NumeroFatura, IReadOnlyList<string> Encomendas) Validate(CompraDocumentoWriteRequest req)
     {
@@ -432,6 +454,7 @@ public class CompraService : ICompraService
         doc.TotalDocumento = req.TotalDocumento;
         doc.Notas = Clean(req.Notas, 2000);
         doc.StockInicial = req.StockInicial;
+        doc.RegimeMargem = req.RegimeMargem;
     }
 
     private static CompraLinha NewLinha(Guid tenantId, CompraLinhaWriteRequest l, Fornecedor fornecedor) => new()
@@ -445,6 +468,7 @@ public class CompraService : ICompraService
         Localizacao = Clean(l.Localizacao, 100),
         SkuFornecedor = CleanSku(l.SkuFornecedor),
         PecaReparacao = l.PecaReparacao ?? false,
+        Imei = l.Imei,
     };
 
     private static string? CleanSku(string? sku)
@@ -514,8 +538,9 @@ public class CompraService : ICompraService
     }
 
     private static CalculoUnidade Calc(CompraLinha l)
-        => IvaEngine.Unidade(l.PrecoUnitarioPago, l.TaxaIvaCompra, l.LucroUnitario, TaxaVenda,
-            l.Documento?.Autoliquidacao == true);
+        => l.Documento?.RegimeMargem == true
+            ? IvaEngine.UnidadeMargem(l.PrecoUnitarioPago, l.LucroUnitario, TaxaVenda)
+            : IvaEngine.Unidade(l.PrecoUnitarioPago, l.TaxaIvaCompra, l.LucroUnitario, TaxaVenda, l.Documento?.Autoliquidacao == true);
 
     private static ResumoIva.Linha ToResumoLinha(CompraLinha l)
         => new(l.Quantidade, l.QuantidadeVendida, l.QuantidadeAbatida, l.PrecoUnitarioPago, l.TaxaIvaCompra, l.LucroUnitario,
@@ -542,14 +567,15 @@ public class CompraService : ICompraService
         var unidadesDoc = d.Linhas.Sum(l => l.Quantidade);
         var linhas = d.Linhas.OrderBy(l => l.Numero).ThenBy(l => l.CreatedAt).Select(l =>
         {
-            var u = IvaEngine.Unidade(l.PrecoUnitarioPago, l.TaxaIvaCompra, l.LucroUnitario, TaxaVenda, ue);
+            var u = d.RegimeMargem ? IvaEngine.UnidadeMargem(l.PrecoUnitarioPago, l.LucroUnitario, TaxaVenda)
+                : IvaEngine.Unidade(l.PrecoUnitarioPago, l.TaxaIvaCompra, l.LucroUnitario, TaxaVenda, ue);
             return new CompraLinhaDto(l.Id, l.Numero, l.Descricao, l.Quantidade, l.QuantidadeVendida, l.QuantidadeAbatida,
                 l.QuantidadeEmStock, l.PrecoUnitarioPago, l.TaxaIvaCompra, l.LucroUnitario, l.Localizacao,
                 u.CustoSemIva, u.IvaPagoNaCompra, u.AutoliquidacaoUe, u.LucroComIva, u.PrecoVendaSemIva,
                 u.IvaDaVenda, u.PrecoFinalComIva, u.IvaAPagarEstado,
                 l.Quantidade * l.PrecoUnitarioPago, l.Quantidade * u.CustoSemIva,
                 l.SkuFornecedor, l.ArtigoId, l.Artigo?.Nome, l.PecaReparacao,
-                PortesDoDocumento(d, unidadesDoc));
+                PortesDoDocumento(d, unidadesDoc), Imei: l.Imei);
         }).ToList();
 
         var totalLinhas = linhas.Sum(l => l.TotalPago);
@@ -561,6 +587,6 @@ public class CompraService : ICompraService
             d.MetodoPagamento, d.PortesPagos, d.PortesIva, d.TotalDocumento, d.Notas, d.FaturaEmFalta,
             d.SupplierInvoiceImportId,
             linhas.Sum(l => l.Quantidade), linhas.Sum(l => l.QuantidadeEmStock),
-            totalLinhas, rec.TotalCalculado, rec.Diferenca, rec.TemDiferenca, linhas, d.StockInicial);
+            totalLinhas, rec.TotalCalculado, rec.Diferenca, rec.TemDiferenca, linhas, d.StockInicial, d.RegimeMargem);
     }
 }

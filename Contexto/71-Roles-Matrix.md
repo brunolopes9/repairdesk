@@ -1,6 +1,6 @@
 # 71 - Matriz de Roles / Authz
 
-<!-- roles-matrix-snapshot:39ca0995be399201 -->
+<!-- roles-matrix-snapshot:f3399ec9ddc4b55f -->
 
 Documento gerado para Sprint 239 e estendido em Sprint 243 (Doc 72 Fase A). A snapshot acima e a
 tabela abaixo devem ser actualizadas sempre que um controller, rota, verbo HTTP ou atributo
@@ -121,6 +121,7 @@ Para a matriz exaustiva, o teste `RolesMatrixDocTests` calcula a snapshot por re
 > Nov/2026 (Sprint 672): `POST api/loja/produtos/gerar-texto` (texto do produto pela IA da subscrição) — só Admin.
 > Nov/2026 (Sprint 674): `GET api/external/loja/aguardar` — API key com scope «loja» (o gerador do site espera aqui por mudanças).
 > Nov/2026 (Sprint 656): `GET/PUT api/loja/encomendas` — só Admin. `api/public/loja/{slug}/checkout` e `.../encomendas/{ref}?t=` anónimos (IntakeSlug + rate limit + token do link); `api/public/loja/stripe/webhook` anónimo com assinatura Stripe obrigatória.
+> Dez/2026: `POST api/loja/encomendas/{id}/fatura`, `.../fatura/enviar`, `POST api/loja/encomendas/emails-teste` e `GET/POST/PUT/DELETE api/loja/descontos` — só Admin. `POST api/public/loja/{slug}/desconto` anónimo (IntakeSlug + rate limit próprio «loja-desconto», 20/15 min por IP; a mesma mensagem para código inexistente ou desativado).
 > Nov/2026 (Sprint 659): `api/public/loja/{slug}/conta/*` anónimos (registar, entrar, sair, eu, encomendas, recuperar, redefinir) — sessão de cliente da loja no cabeçalho X-Loja-Sessao (token aleatório, hash na BD), rate limit auth-strict/auth-reset. Sem acesso ao Mender.
 > Nov/2026 (Sprint 661): `GET api/loja/newsletter` — só Admin. `api/public/loja/{slug}/newsletter` (+ `/confirmar`, `/cancelar`) anónimos: confirmação dupla por email, token de confirmação em hash, campo-armadilha anti-bot, rate limit auth-reset/auth-strict.
 > Nov/2026 (Sprint 663): `PUT api/artigos/lotes/uso-interno` — mesma política do resto de `api/artigos` (abate lotes para uso da loja; auditado).

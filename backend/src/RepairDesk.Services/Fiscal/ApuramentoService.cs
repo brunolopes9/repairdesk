@@ -5,7 +5,8 @@ using RepairDesk.Core.Exceptions;
 
 namespace RepairDesk.Services.Fiscal;
 
-public sealed record ApuramentoTaxaDto(decimal Taxa, decimal Base, decimal Iva, int Linhas);
+/// <param name="Margem">15/12: linhas em regime da margem (bens em segunda mão) — base/IVA sobre a margem, bem a bem.</param>
+public sealed record ApuramentoTaxaDto(decimal Taxa, decimal Base, decimal Iva, int Linhas, bool Margem = false);
 
 public sealed record ApuramentoComprasDto(
     int Documentos,
@@ -335,7 +336,7 @@ public class ApuramentoService : IApuramentoService
 
         // Sprint 642: as linhas «por fora» não estão na fatura — ficam fora do IVA.
         var linhas = faturadas.SelectMany(v => v.Items.Where(i => !i.PorFora)).ToList();
-        var porTaxa = linhas
+        var porTaxa = linhas.Where(i => !i.RegimeMargem)
             .GroupBy(i => i.IvaRate)
             .Select(g =>
             {
@@ -345,13 +346,21 @@ public class ApuramentoService : IApuramentoService
             })
             .OrderByDescending(t => t.Taxa)
             .ToList();
+        // 15/12: regime da margem (DL 199/96) — IVA = margem × 23/123 por bem (margem negativa = 0). Vai aos campos 3/4.
+        var margem = linhas.Where(i => i.RegimeMargem).ToList();
+        if (margem.Count > 0)
+        {
+            var ivaM = margem.Sum(i => IvaEngine.VendaMargem(i.Quantidade, i.TotalCents / 100m, i.CustoUnitarioPago ?? 0m, i.IvaRate / 100m).IvaDaVenda);
+            var baseM = margem.Sum(i => IvaEngine.BaseMargem(i.TotalCents / 100m, i.Quantidade * (i.CustoUnitarioPago ?? 0m), i.IvaRate / 100m));
+            porTaxa.Add(new ApuramentoTaxaDto(23m, Euros(baseM), Euros(ivaM), margem.Count, Margem: true));
+        }
         var ivaLiquidadoVendas = porTaxa.Sum(t => t.Iva);
         var custoPecas = Euros(linhas.Where(i => i.CustoUnitarioPago is not null)
             .Sum(i => i.Quantidade * i.CustoUnitarioPago!.Value / (1 + FracaoTaxa(i.TaxaIvaCompra))));
 
         // ---- compras (stock) ----
         // 30/11: o stock anterior ao início de atividade não tem fatura nem IVA — fica fora do apuramento.
-        var docs = (await _compras.ListDocumentosPeriodoAsync(de, ate, ct)).Where(d => !d.StockInicial).ToList();
+        var docs = (await _compras.ListDocumentosPeriodoAsync(de, ate, ct)).Where(d => !d.StockInicial && !d.RegimeMargem).ToList(); // 15/12: compras a particulares (margem) não têm IVA a deduzir
         decimal baseNac = 0, ivaNac = 0, ivaPortes = 0, baseUe = 0, baseForaUe = 0, baseComIvaLocal = 0;
         foreach (var d in docs)
         {
@@ -493,7 +502,8 @@ public class ApuramentoService : IApuramentoService
             new("2", "IVA liquidado à taxa reduzida (6%)", IvaTaxa(6)),
             new("5", "Base tributável à taxa intermédia (13%)", BaseTaxa(13)),
             new("6", "IVA liquidado à taxa intermédia (13%)", IvaTaxa(13)),
-            new("3", "Base tributável à taxa normal (23%) — vendas + serviços de fora da UE em autoliquidação", Euros(c3)),
+            new("3", "Base tributável à taxa normal (23%) — vendas + serviços de fora da UE em autoliquidação"
+                + (porTaxa.Any(t => t.Margem) ? " + margem dos bens em segunda mão (regime da margem, DL 199/96)" : ""), Euros(c3)),
             new("4", "IVA liquidado à taxa normal (23%)", Euros(c4)),
             new("7", "Transmissões/serviços isentos com direito à dedução — clientes UE (vai também à declaração recapitulativa)", Euros(c7)),
             new("8", "Operações isentas — clientes fora da UE / exportações", Euros(c8)),
@@ -515,7 +525,10 @@ public class ApuramentoService : IApuramentoService
             Euros(reporte), saldoFinal, fora.Count, Euros(fora.Sum(v => v.TotalCents) / 100m));
     }
 
-    private static decimal BaseSemIva(VendaItem i) => i.TotalCents / 100m / (1 + i.IvaRate / 100m);
+    /// <summary>Valor sem IVA da linha. Em margem: total − IVA da margem (o que fica para a empresa, para o IRS).</summary>
+    private static decimal BaseSemIva(VendaItem i) => i.RegimeMargem
+        ? i.TotalCents / 100m - IvaEngine.VendaMargem(i.Quantidade, i.TotalCents / 100m, i.CustoUnitarioPago ?? 0m, i.IvaRate / 100m).IvaDaVenda
+        : i.TotalCents / 100m / (1 + i.IvaRate / 100m);
 
     private static readonly HashSet<string> PaisesUe = ["AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "EL", "GR", "ES", "FI", "FR", "HR",
         "HU", "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "RO", "SE", "SI", "SK", "XI"];

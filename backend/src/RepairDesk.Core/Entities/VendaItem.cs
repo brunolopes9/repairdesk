@@ -72,6 +72,12 @@ public class VendaItem : BaseEntity, ITenantEntity
     /// </summary>
     public int PorForaCents { get; set; }
 
+    /// <summary>
+    /// 15/12/2026: linha de um lote comprado em regime da margem (snapshot do documento de compra). IVA = margem ×
+    /// 23/123; na fatura sai sem IVA com o motivo M13 («Regime da margem de lucro – Bens em segunda mão»).
+    /// </summary>
+    public bool RegimeMargem { get; set; }
+
     /// <summary>Valor faturado da linha (o que vai à fatura e ao IVA).</summary>
     public int TotalCents => Math.Max(0, Quantidade * PrecoUnitarioCents - DescontoCents);
 

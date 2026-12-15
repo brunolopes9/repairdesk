@@ -97,6 +97,8 @@ export interface VendaItem {
   custoUnitarioPago: number | null;
   /** 20/11: portes da compra por unidade (c/ IVA) — já descontados no lucro. */
   portesUnitario?: number | null;
+  /** 15/12: bem em segunda mão — IVA só sobre a margem (M13 na fatura). */
+  regimeMargem?: boolean;
   taxaIvaCompra: number | null;
   custoDasPecas: number;
   ivaAPagarEstado: number;

@@ -114,6 +114,49 @@ public class MoloniApiTests : IClassFixture<MoloniApiFactory>
     }
 
     [Fact]
+    public async Task RegimeMargem_TelemovelDeParticular_IvaSoNaMargem_FaturaComM13_ERestoA23()
+    {
+        var client = await ClienteMoloniAsync();
+        var forn = await Post<FornecedorDto>(client, "/api/fornecedores",
+            new FornecedorWriteRequest($"Particular {Guid.NewGuid():N}", null, null, null, null, null, null, true, false, RegimeIvaFornecedor.Nacional, null));
+        // IMEI com espaços normaliza; quantidade tem de ser 1.
+        var compra = await Post<CompraDocumentoDto>(client, "/api/compras", new CompraDocumentoWriteRequest(forn.Id, new DateTime(2026, 12, 10),
+            "DV-1/2026", null, "MB WAY", 0m, null, null, null,
+            [new CompraLinhaWriteRequest(null, "iPhone 13 128 GB recondicionado", 1, 150m, 0.23m, null, null, Imei: "4901 5420 3237 518")],
+            RegimeMargem: true));
+        compra.RegimeMargem.Should().BeTrue();
+        compra.FaturaEmFalta.Should().BeFalse("o nº da declaração de venda é a prova da compra");
+        var lote = compra.Linhas.Single();
+        lote.TaxaIvaCompra.Should().Be(0m, "o particular não cobra IVA");
+        lote.Imei.Should().Be("490154203237518");
+        var pelicula = await CriarLoteAsync(client, "Película teste margem", 1, 2.00m);
+
+        var venda = await Post<VendaDto>(client, "/api/vendas", new VendaWriteRequest(VendaTipo.Produto, null, null, null, null,
+            [new VendaLinhaWriteRequest(null, lote.Id, "iPhone 13 128 GB", 1, 24000), new VendaLinhaWriteRequest(null, pelicula, "Película", 1, 1230)],
+            VendaEstado.Entregue, PaymentMethod.MBWay));
+        var iphone = venda.Items.Single(i => i.CompraLinhaId == lote.Id);
+        iphone.RegimeMargem.Should().BeTrue();
+        iphone.IvaCents.Should().Be(1683, "(240 − 150) × 23/123 = 16,83 €");
+        iphone.Lucro.Should().Be(73.17m);
+
+        var emitida = await Post<VendaDto>(client, $"/api/vendas/{venda.Id}/moloni/emitir",
+            new MoloniEmitirRequest(MoloniDocumento.FaturaRecibo, PaymentMethod: PaymentMethod.MBWay));
+        emitida.InvoiceNumber.Should().NotBeNull();
+        var linhas = _factory.Moloni.Chamadas.Last(c => c.Operacao == "invoiceReceiptCreate").Variaveis!["d"]!["products"]!.AsArray();
+        var l0 = linhas.Single(l => l!["name"]!.GetValue<string>().StartsWith("iPhone"))!;
+        l0["exemptionReason"]!.GetValue<string>().Should().Be("M13");
+        l0["taxes"]!.AsArray().Should().BeEmpty();
+        l0["price"]!.GetValue<decimal>().Should().Be(240m, "em margem o IVA não se discrimina");
+        var l1 = linhas.Single(l => l!["name"]!.GetValue<string>().StartsWith("Pel"))!;
+        l1["taxes"]!.AsArray().Should().HaveCount(1, "a película continua a 23 %");
+
+        // Margem por unidade: só 1 por linha.
+        var dupla = await client.PostAsJsonAsync("/api/compras", new CompraDocumentoWriteRequest(forn.Id, new DateTime(2026, 12, 10),
+            "DV-2/2026", null, null, 0m, null, null, null, [new CompraLinhaWriteRequest(null, "2 telemóveis", 2, 100m, null, null, null)], RegimeMargem: true));
+        dupla.StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
+    }
+
+    [Fact]
     public async Task Balcao_ComMoloniLigado_SaiFaturaReciboLogo()
     {
         var client = await ClienteMoloniAsync();

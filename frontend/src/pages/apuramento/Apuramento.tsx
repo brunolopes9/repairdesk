@@ -165,8 +165,8 @@ export default function Apuramento() {
               <dl className="space-y-2 text-sm tabular-nums">
                 {r.vendasPorTaxa.length === 0 && <p className="text-zinc-500">Sem faturas emitidas neste trimestre.</p>}
                 {r.vendasPorTaxa.map((t) => (
-                  <Linha key={t.taxa} label={t.taxa === 0 ? 'Isento / 0%' : `Taxa ${t.taxa}%`}
-                    sub={t.taxa === 0 ? `base ${formatEur(t.base)} · UE ${formatEur(r.vendasIsentasUe)} (vai à recapitulativa) · fora da UE ${formatEur(r.vendasIsentasForaUe)}` : `base ${formatEur(t.base)}`} valor={t.iva} />
+                  <Linha key={`${t.taxa}-${t.margem ? 'm' : 'n'}`} label={t.margem ? `Regime da margem (usados) — ${t.taxa}% sobre a margem` : t.taxa === 0 ? 'Isento / 0%' : `Taxa ${t.taxa}%`}
+                    sub={t.margem ? `base ${formatEur(t.base)} · ${t.linhas} equipamento(s) · margem negativa conta 0 · campos 3 e 4` : t.taxa === 0 ? `base ${formatEur(t.base)} · UE ${formatEur(r.vendasIsentasUe)} (vai à recapitulativa) · fora da UE ${formatEur(r.vendasIsentasForaUe)}` : `base ${formatEur(t.base)}`} valor={t.iva} />
                 ))}
                 {r.ivaAutoliquidado > 0 && <Linha label="Autoliquidação (compras e serviços UE)" sub="liquida e deduz" valor={r.ivaAutoliquidado} />}
                 <Linha label="Total liquidado" valor={r.ivaLiquidado} forte />

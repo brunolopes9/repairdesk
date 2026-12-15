@@ -1,7 +1,8 @@
 import { api } from '../api';
 
 /** Sprint 573: apuramento trimestral do IVA e resultado (espelha ApuramentoDto). Valores em euros. */
-export interface ApuramentoTaxa { taxa: number; base: number; iva: number; linhas: number }
+/** margem: 15/12 — vendas em regime da margem (bens em segunda mão), IVA só sobre a margem, bem a bem. */
+export interface ApuramentoTaxa { taxa: number; base: number; iva: number; linhas: number; margem?: boolean }
 export interface ApuramentoCampo { campo: string; descricao: string; valor: number }
 export type TipoPendente = 'venda_sem_fatura' | 'compra_sem_fatura' | 'despesa_sem_iva' | 'despesa_pecas';
 export interface ApuramentoPendente { tipo: TipoPendente; id: string; descricao: string; valor: number; data: string }

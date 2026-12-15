@@ -44,6 +44,8 @@ interface LinhaForm {
   emStock: number;
   /** Sprint 589: vendas deste lote (só leitura). */
   vendas: CompraLinhaVenda[];
+  /** 15/12: IMEI (regime da margem). */
+  imei: string;
 }
 
 interface DocForm {
@@ -58,10 +60,12 @@ interface DocForm {
   notas: string;
   /** 30/11: stock anterior ao início de atividade — sem fatura nem IVA de entrada. */
   stockInicial: boolean;
+  /** 15/12: compra a particular — regime da margem. */
+  regimeMargem: boolean;
 }
 
 const novaLinha = (): LinhaForm => ({
-  key: crypto.randomUUID(), id: null, numero: null, descricao: '', quantidade: '1', preco: '', taxa: '', lucro: '', localizacao: '', movimentos: 0, sku: '', artigoNome: null, emStock: 0, vendas: [], despesa: false,
+  key: crypto.randomUUID(), id: null, numero: null, descricao: '', quantidade: '1', preco: '', taxa: '', lucro: '', localizacao: '', movimentos: 0, sku: '', artigoNome: null, emStock: 0, vendas: [], despesa: false, imei: '',
 });
 
 const hoje = () => new Date().toISOString().slice(0, 10);
@@ -80,6 +84,7 @@ function fromDoc(doc: CompraDocumento): { form: DocForm; linhas: LinhaForm[] } {
       total: num(doc.totalDocumento),
       notas: doc.notas ?? '',
       stockInicial: !!doc.stockInicial,
+      regimeMargem: !!doc.regimeMargem,
     },
     linhas: doc.linhas.map((l) => ({
       key: l.id,
@@ -97,6 +102,7 @@ function fromDoc(doc: CompraDocumento): { form: DocForm; linhas: LinhaForm[] } {
       emStock: l.quantidadeEmStock,
       vendas: l.vendas ?? [],
       despesa: false,
+      imei: l.imei ?? '',
     })),
   };
 }
@@ -161,7 +167,7 @@ export default function CompraEditor() {
   const faturaAplicada = useRef(false);
 
   const [form, setForm] = useState<DocForm>({
-    fornecedorId: '', data: hoje(), numeroFatura: '', encomendas: '', metodoPagamento: '', portes: '', portesIva: '', total: '', notas: '', stockInicial: false,
+    fornecedorId: '', data: hoje(), numeroFatura: '', encomendas: '', metodoPagamento: '', portes: '', portesIva: '', total: '', notas: '', stockInicial: false, regimeMargem: false,
   });
   const [linhas, setLinhas] = useState<LinhaForm[]>([novaLinha()]);
   const [duplicado, setDuplicado] = useState<string | null>(null);
@@ -191,7 +197,8 @@ export default function CompraEditor() {
 
   const fornecedor: Fornecedor | undefined = fornecedores.data?.find((f) => f.id === form.fornecedorId);
   const regime = fornecedor?.regimeIva ?? REGIME_IVA.Nacional;
-  const taxaDefeito = !form.stockInicial && regime === REGIME_IVA.Nacional ? TAXA_VENDA : 0;
+  const semIvaCompra = form.stockInicial || form.regimeMargem;
+  const taxaDefeito = !semIvaCompra && regime === REGIME_IVA.Nacional ? TAXA_VENDA : 0;
 
   const calc = useMemo(() => {
     const porLinha = linhas.map((l) => {
@@ -200,6 +207,11 @@ export default function CompraEditor() {
       if (preco == null) return null;
       const taxa = l.taxa === '' ? taxaDefeito : (parseDecimal(l.taxa) ?? 0) / 100;
       const lucro = l.lucro === '' ? lucroPorDefeito(l.descricao) : parseDecimal(l.lucro) ?? 0;
+      // 15/12: regime da margem — o IVA é só sobre o lucro (a margem), não sobre o preço todo.
+      if (form.regimeMargem) {
+        const iva = lucro > 0 ? lucro * TAXA_VENDA : 0;
+        return { qtd, total: qtd * preco, ...previewUnidade(preco, 0, lucro, TAXA_VENDA), precoFinalComIva: preco + lucro + iva, ivaAPagarEstado: iva };
+      }
       return { qtd, total: qtd * preco, ...previewUnidade(preco, taxa, lucro, TAXA_VENDA) };
     });
     const totalLinhas = porLinha.reduce((s, c) => s + (c?.total ?? 0), 0);
@@ -213,10 +225,10 @@ export default function CompraEditor() {
       const pago = parseDecimal(l.preco); const qtd = Number(l.quantidade) || 0;
       if (pago == null || qtd <= 0) return s;
       const t = (parseDecimal(l.taxa) ?? taxaDefeito * 100) / 100;
-      return s + qtd * (t > 0 || form.stockInicial ? pago : pago * 1.23);
+      return s + qtd * (t > 0 || semIvaCompra ? pago : pago * 1.23);
     }, 0) + portes;
     return { porLinha, totalLinhas, calculado: totalLinhas + portes, diferenca, portesUn, custoTotalComIva };
-  }, [linhas, form.portes, form.total, form.stockInicial, taxaDefeito]);
+  }, [linhas, form.portes, form.total, form.stockInicial, form.regimeMargem, semIvaCompra, taxaDefeito]);
 
   // Sprint 574: com a fatura registada, o que vem da fatura (fornecedor, data, nºs, portes, total e as linhas)
   // fica bloqueado — é um documento emitido. Lucro, localização, pagamento e notas são nossos e editam-se.
@@ -247,6 +259,7 @@ export default function CompraEditor() {
       data: form.data,
       numeroFatura: form.stockInicial ? null : form.numeroFatura.trim() || null,
       stockInicial: form.stockInicial,
+      regimeMargem: form.regimeMargem,
       numerosEncomenda: form.encomendas.trim() ? [form.encomendas] : null,
       metodoPagamento: form.metodoPagamento.trim() || null,
       portesPagos: parseDecimal(form.portes) ?? 0,
@@ -266,6 +279,7 @@ export default function CompraEditor() {
           lucroUnitario: l.lucro === '' ? null : parseDecimal(l.lucro),
           localizacao: l.localizacao.trim() || null,
           skuFornecedor: l.sku.trim() || null,
+          imei: form.regimeMargem ? l.imei.replace(/\D/g, '') || null : null,
         })),
     };
   }
@@ -457,10 +471,23 @@ export default function CompraEditor() {
         <label className="mb-3 flex items-start gap-2 rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 text-sm dark:border-zinc-800 dark:bg-zinc-950/50"
           title="Material comprado antes de abrir a atividade: não há fatura com o NIF da empresa nem IVA a deduzir">
           <input type="checkbox" className="mt-0.5" disabled={bloqueada} checked={form.stockInicial}
-            onChange={(e) => setForm({ ...form, stockInicial: e.target.checked, numeroFatura: e.target.checked ? '' : form.numeroFatura })} />
+            onChange={(e) => setForm({ ...form, stockInicial: e.target.checked, regimeMargem: e.target.checked ? false : form.regimeMargem, numeroFatura: e.target.checked ? '' : form.numeroFatura })} />
           <span>
             <span className="font-medium">Stock anterior à atividade (sem fatura)</span>
             <span className="block text-xs text-zinc-500">Comprado antes de abrir o negócio: IVA de compra 0 %, não conta como «compra sem fatura» nem no IVA/IRS. Na venda entregas o IVA todo.</span>
+          </span>
+        </label>
+        {/* 15/12: telemóveis/equipamentos usados comprados a particulares — IVA só sobre a margem (DL 199/96). */}
+        <label className={`mb-3 flex items-start gap-2 rounded-lg border p-2.5 text-sm ${form.regimeMargem ? 'border-violet-300 bg-violet-50 dark:border-violet-800 dark:bg-violet-950/30' : 'border-zinc-200 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950/50'}`}>
+          <input type="checkbox" className="mt-0.5" disabled={bloqueada} checked={form.regimeMargem}
+            onChange={(e) => setForm({ ...form, regimeMargem: e.target.checked, stockInicial: e.target.checked ? false : form.stockInicial })} />
+          <span>
+            <span className="font-medium">Compra a particular — regime da margem (usados)</span>
+            <span className="block text-xs text-zinc-500">
+              Telemóvel/equipamento usado comprado a uma pessoa (sem fatura). Na venda o IVA é só sobre o lucro: (venda − compra) × 23/123,
+              e a fatura sai com «Regime da margem de lucro – Bens em segunda mão» (M13). Prova da compra: declaração de venda assinada
+              (nº abaixo) + comprovativo do pagamento. Uma linha por equipamento, com o IMEI.
+            </span>
           </span>
         </label>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -481,8 +508,9 @@ export default function CompraEditor() {
             <input value={form.metodoPagamento} onChange={(e) => setForm({ ...form, metodoPagamento: e.target.value })} className={inputCls} placeholder="MB Way, PayPal…" maxLength={50} />
           </label>
           {!form.stockInicial && <label className="block">
-            <span className={labelCls}>Nº da fatura</span>
-            <input disabled={bloqueada} value={form.numeroFatura} onChange={(e) => setForm({ ...form, numeroFatura: e.target.value })} className={inputCls} placeholder="Vazio = fatura em falta" maxLength={100} />
+            <span className={labelCls}>{form.regimeMargem ? 'Nº da declaração de venda' : 'Nº da fatura'}</span>
+            <input disabled={bloqueada} value={form.numeroFatura} onChange={(e) => setForm({ ...form, numeroFatura: e.target.value })} className={inputCls}
+              placeholder={form.regimeMargem ? 'ex.: DV-1/2026 (vazio = falta a declaração)' : 'Vazio = fatura em falta'} maxLength={100} />
           </label>}
           <label className="block">
             <span className={labelCls}>Nº encomenda(s)</span>
@@ -538,8 +566,14 @@ export default function CompraEditor() {
                     <td className="py-2 pr-2">
                       <input disabled={bloqueada} aria-label="Descrição" value={l.descricao} onChange={(e) => setLinha(l.key, { descricao: e.target.value })} className={inputCls} placeholder="Ecrã Samsung A15" maxLength={500} />
                       <div className="mt-1 flex flex-wrap items-center gap-2">
-                        <input aria-label="SKU do fornecedor" value={l.sku} onChange={(e) => setLinha(l.key, { sku: e.target.value })}
-                          className={`${inputCls} min-h-8 w-36 py-1 text-xs`} placeholder="SKU do fornecedor" maxLength={64} />
+                        {form.regimeMargem ? (
+                          <input aria-label="IMEI" inputMode="numeric" value={l.imei} onChange={(e) => setLinha(l.key, { imei: e.target.value })}
+                            className={`${inputCls} min-h-8 w-44 py-1 font-mono text-xs`} placeholder="IMEI (*#06#)" maxLength={20} />
+                        ) : (
+                          <input aria-label="SKU do fornecedor" value={l.sku} onChange={(e) => setLinha(l.key, { sku: e.target.value })}
+                            className={`${inputCls} min-h-8 w-36 py-1 text-xs`} placeholder="SKU do fornecedor" maxLength={64} />
+                        )}
+                        {form.regimeMargem && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-800 dark:bg-violet-950/50 dark:text-violet-300">Margem</span>}
                         {l.artigoNome && <span className="rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-medium text-brand-700 dark:bg-brand-950/40 dark:text-brand-300" title="Artigo da loja deste lote">{l.artigoNome}</span>}
                         {isNew && (
                           <label className={`inline-flex min-h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs font-medium ${l.despesa ? 'bg-rose-50 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-950/40 dark:text-rose-300' : 'text-zinc-500 hover:bg-zinc-100 dark:hover:bg-zinc-800'}`}
@@ -573,12 +607,12 @@ export default function CompraEditor() {
                         if (pago == null || pago <= 0) return null;
                         const t = (parseDecimal(l.taxa) ?? taxaDefeito * 100) / 100;
                         const semIva = t > 0 ? pago / (1 + t) : pago;
-                        const comIva = t > 0 || form.stockInicial ? pago : pago * 1.23;
+                        const comIva = t > 0 || semIvaCompra ? pago : pago * 1.23;
                         return <span className="mt-1 block whitespace-nowrap text-[11px] leading-4 text-zinc-500"><strong className="text-xs text-zinc-900 dark:text-zinc-100">{formatEur(comIva)} c/ IVA</strong><br />{formatEur(semIva)} s/ IVA
                           {calc.portesUn > 0 && <><br /><span className="font-semibold text-amber-700 dark:text-amber-300" title="Portes da compra divididos por igual pelas unidades">+ {formatEur(calc.portesUn)} portes = {formatEur(comIva + calc.portesUn)}</span></>}</span>;
                       })()}
                     </td>
-                    <td className="py-2 pr-2"><input disabled={bloqueada || form.stockInicial} aria-label="Taxa de IVA" inputMode="decimal" value={l.taxa} onChange={(e) => setLinha(l.key, { taxa: e.target.value })} className={inputCls} placeholder={String(taxaDefeito * 100)} /></td>
+                    <td className="py-2 pr-2"><input disabled={bloqueada || semIvaCompra} aria-label="Taxa de IVA" inputMode="decimal" value={l.taxa} onChange={(e) => setLinha(l.key, { taxa: e.target.value })} className={inputCls} placeholder={String(taxaDefeito * 100)} /></td>
                     <td className="py-2 pr-2"><input aria-label="Lucro unitário" inputMode="decimal" value={l.lucro} onChange={(e) => setLinha(l.key, { lucro: e.target.value })} className={inputCls} placeholder={String(lucroPorDefeito(l.descricao))} /></td>
                     <td className="py-2 pr-2"><input aria-label="Localização" value={l.localizacao} onChange={(e) => setLinha(l.key, { localizacao: e.target.value })} className={inputCls} maxLength={100} /></td>
                     <td className="py-2 pr-2 pt-4 text-right tabular-nums">{c ? formatEur(c.precoFinalComIva) : '—'}</td>
