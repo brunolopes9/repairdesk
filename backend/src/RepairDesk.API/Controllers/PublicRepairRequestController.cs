@@ -24,9 +24,12 @@ public class PublicRepairRequestController : ControllerBase
     private readonly IRepairRequestRepository _repo;
     private readonly IStaffPushQueue _staffPush;
     private readonly ILogger<PublicRepairRequestController> _logger;
+    private readonly IEmailSender _email;
 
-    public PublicRepairRequestController(AppDbContext db, IRepairRequestRepository repo, IStaffPushQueue staffPush, ILogger<PublicRepairRequestController> logger)
+    public PublicRepairRequestController(AppDbContext db, IRepairRequestRepository repo, IStaffPushQueue staffPush, ILogger<PublicRepairRequestController> logger,
+        IEmailSender email)
     {
+        _email = email;
         _db = db;
         _repo = repo;
         _staffPush = staffPush;
@@ -100,6 +103,18 @@ public class PublicRepairRequestController : ControllerBase
             $"{nome} — {equipamento}",
             "/pedidos-online",
             "repair-request"), ct);
+
+        // 15/12 (Bruno): o push perde-se — um pedido ficou 9 dias sem resposta. Email ao dono também, com WhatsApp
+        // direto ao cliente; responder ao email responde ao cliente. Nunca falha o pedido do cliente.
+        if (_email.IsConfigured && !string.IsNullOrWhiteSpace(tenant.Email))
+        {
+            try
+            {
+                var (assunto, html, texto) = RepairDesk.API.HostedServices.AvisoPedidoOnline.Novo(entity);
+                await _email.SendAsync(new EmailMessage(tenant.Email, assunto, html, texto, null, entity.Email), ct);
+            }
+            catch (Exception ex) { _logger.LogWarning(ex, "Email do pedido online {Id} não enviado", entity.Id); }
+        }
 
         return Ok(new SubmitResult(true));
     }

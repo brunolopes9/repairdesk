@@ -284,6 +284,7 @@ try
         builder.Services.AddHostedService<StaffPushWorker>();
         // Sprint 428 (Doc 90 cross-feature): digest diário de tarefas internas atrasadas.
         builder.Services.AddHostedService<RepairDesk.API.HostedServices.OverdueTasksHostedService>();
+        builder.Services.AddHostedService<RepairDesk.API.HostedServices.PedidosOnlinePendentesHostedService>();
         // Sprint 441 (Doc 91 follow-up): digest diário de reparações Pronto há +N dias sem ser levantadas.
         builder.Services.AddHostedService<RepairDesk.API.HostedServices.ReadyForPickupHostedService>();
         // Sprint 468 (Doc 90 Tier 2 #6 — cross-sell): digest Devices em fim de garantia
