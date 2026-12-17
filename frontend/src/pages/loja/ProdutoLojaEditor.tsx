@@ -137,15 +137,30 @@ function ArtigoDoStock({ artigoId, artigos, onEscolher, onDesligar }: {
   onDesligar: () => void;
 }) {
   const [q, setQ] = useState('');
+  // 17/12: o bloco fica dentro de um <label> (Campo) — um clique em qualquer sítio dele «carregava» no primeiro botão
+  // (Desligar) e o produto perdia a ligação ao stock. Agora o clique no bloco não passa ao botão e desligar pede confirmação.
+  const [confirmar, setConfirmar] = useState(false);
   const ligado = artigos.find((a) => a.id === artigoId);
   if (artigoId) {
     return (
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm dark:border-emerald-900 dark:bg-emerald-950/40">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm dark:border-emerald-900 dark:bg-emerald-950/40"
+        onClick={(e) => e.preventDefault()}>
         <span className="font-medium text-emerald-800 dark:text-emerald-200">
           {ligado ? `Artigo nº ${ligado.numero} · ${ligado.nomeFatura ?? ligado.nome}` : 'Artigo ligado'}
         </span>
         {ligado && <span className="text-emerald-700 dark:text-emerald-300">{ligado.stock} em stock · {euro((ligado.precoEfetivoCents ?? 0) / 100)}</span>}
-        <button type="button" className="ml-auto text-xs font-semibold text-zinc-600 underline dark:text-zinc-300" onClick={onDesligar}>Desligar</button>
+        {!confirmar ? (
+          <button type="button" className="ml-auto text-xs font-semibold text-zinc-600 underline dark:text-zinc-300"
+            onClick={(e) => { e.stopPropagation(); setConfirmar(true); }}>Desligar</button>
+        ) : (
+          <span className="ml-auto flex items-center gap-2 text-xs">
+            <span className="text-zinc-700 dark:text-zinc-200">Desligar do stock?</span>
+            <button type="button" className="rounded bg-rose-600 px-2 py-1 font-semibold text-white"
+              onClick={(e) => { e.stopPropagation(); setConfirmar(false); onDesligar(); }}>Sim</button>
+            <button type="button" className="rounded px-2 py-1 font-semibold text-zinc-600 dark:text-zinc-300"
+              onClick={(e) => { e.stopPropagation(); setConfirmar(false); }}>Não</button>
+          </span>
+        )}
       </div>
     );
   }
