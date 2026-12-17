@@ -81,6 +81,17 @@ public static class EmailsEncomendaLoja
         return Montar(e, $"Fatura {numeroFatura} — encomenda {e.Referencia}", "A tua fatura", corpo, EstadoPasso(e.Estado), link, texto);
     }
 
+    /// <summary>17/12: a preparação começou (etapa 3 da linha temporal).</summary>
+    public static EmailEncomenda EmPreparacao(EncomendaLoja e, string link)
+    {
+        var corpo = Paragrafo($"Olá {Nome(e)}, a encomenda <b>{e.Referencia}</b> está a ser preparada: cada artigo é conferido e testado antes de ser embalado.")
+            + Paragrafo($"Segue em breve pelos {H(e.Transportadora)} — quando sair, recebes outro email com o código de seguimento.")
+            + Entrega(e);
+        var texto = $"Olá {Nome(e)}, a encomenda {e.Referencia} está a ser preparada e segue em breve pelos {e.Transportadora}. "
+            + $"Quando sair, recebes o código de seguimento.\n\nSeguir a encomenda: {link}";
+        return Montar(e, $"A tua encomenda {e.Referencia} está a ser preparada", "Em preparação", corpo, 2, link, texto);
+    }
+
     public static EmailEncomenda Enviada(EncomendaLoja e, string link)
     {
         var ctt = e.NumeroSeguimento is { } n ? LinkCtt(n) : null;

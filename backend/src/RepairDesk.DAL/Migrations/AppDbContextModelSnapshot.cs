@@ -1925,6 +1925,9 @@ namespace RepairDesk.DAL.Migrations
                     b.Property<long>("DescontoCents")
                         .HasColumnType("bigint");
 
+                    b.Property<DateTime?>("EmPreparacaoEm")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("Email")
                         .IsRequired()
                         .HasMaxLength(160)

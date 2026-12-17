@@ -50,6 +50,8 @@ public class EncomendaLoja : BaseEntity, ITenantEntity
     public string? StripeSessionId { get; set; }
     public string? StripePaymentIntentId { get; set; }
     public DateTime? PagaEm { get; set; }
+    /// <summary>17/12: quando passou a «Em preparação» (histórico na página do cliente).</summary>
+    public DateTime? EmPreparacaoEm { get; set; }
     public DateTime? EnviadaEm { get; set; }
     public DateTime? EntregueEm { get; set; }
     public DateTime? CanceladaEm { get; set; }

@@ -46,7 +46,9 @@ public sealed record EncomendaPublicaDto(
     /// <summary>23/11: pagamento no site — a referência Multibanco volta a aparecer; «recusado»/«expirado» no MB WAY.</summary>
     PagamentoNoSiteDto? Pagamento = null, string? PagamentoEstado = null,
     /// <summary>14/12: desconto do código (0 = sem desconto).</summary>
-    decimal Desconto = 0, string? CodigoDesconto = null);
+    decimal Desconto = 0, string? CodigoDesconto = null,
+    /// <summary>17/12: histórico na página do cliente.</summary>
+    DateTime? EmPreparacaoEm = null, DateTime? CanceladaEm = null);
 
 public sealed record EncomendaLojaLinhaDto(Guid ProdutoLojaId, Guid? ArtigoId, string Slug, string Titulo, int Quantidade, decimal PrecoUnitario);
 
@@ -414,7 +416,7 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
             e.SubtotalCents / 100m, e.PortesCents / 100m, e.TotalCents / 100m, e.Transportadora, e.NumeroSeguimento,
             e.PagaEm, e.EnviadaEm, e.EntregueEm, e.Email,
             e.Estado == EncomendaLojaEstado.AguardaPagamento ? PagamentoNoSiteIfthenpay.Dto(e) : null, estadoPagamento,
-            e.DescontoCents / 100m, e.CodigoDesconto);
+            e.DescontoCents / 100m, e.CodigoDesconto, e.EmPreparacaoEm, e.CanceladaEm);
     }
 
     /// <summary>Pagamento no site ainda pendente → pergunta ao ifthenpay e confirma se já entrou. Devolve «pendente»,
@@ -516,6 +518,9 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
 
         switch (para)
         {
+            case EncomendaLojaEstado.EmPreparacao:
+                e.EmPreparacaoEm ??= DateTime.UtcNow;
+                break;
             case EncomendaLojaEstado.Enviada:
                 var nr = req.NumeroSeguimento?.Trim();
                 if (nr is { Length: > 80 }) throw new ValidationException("seguimento_longo", "Nº de seguimento até 80 caracteres.");
@@ -538,6 +543,9 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         await _repo.SaveAsync(ct);
         await _audit.LogAsync(AuditAction.Update, nameof(EncomendaLoja), e.Id, new { e.Referencia, de, para, e.NumeroSeguimento }, e.TenantId, null, ct);
 
+        // 17/12 (Bruno, como a Dional: «Preparação em curso»): email quando começa a preparação.
+        if (para == EncomendaLojaEstado.EmPreparacao && de != EncomendaLojaEstado.EmPreparacao)
+            await EmailCliente(e, EmailsEncomendaLoja.EmPreparacao(e, LinkSeguimento(e)), ct);
         if (para == EncomendaLojaEstado.Enviada && de != EncomendaLojaEstado.Enviada)
             await EmailCliente(e, EmailsEncomendaLoja.Enviada(e, LinkSeguimento(e)), ct);
         if (para == EncomendaLojaEstado.Entregue)
@@ -621,6 +629,7 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
             EmailsEncomendaLoja.Fatura(e, "FR REPARACAO/123", link),
         };
         e.Estado = EncomendaLojaEstado.Enviada;
+        emails.Add(EmailsEncomendaLoja.EmPreparacao(e, link));
         emails.Add(EmailsEncomendaLoja.Enviada(e, link));
         e.Estado = EncomendaLojaEstado.Entregue;
         emails.Add(EmailsEncomendaLoja.Entregue(e, link));
