@@ -582,6 +582,7 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         // Aqui o erro sobe: o dono carregou no botão e tem de saber se o email não saiu.
         await _email.SendAsync(new EmailMessage(e.Email, m.Assunto, m.Html, m.Texto, [new EmailAnexo(nome, pdf)],
             EmailsEncomendaLoja.ResponderPara, EmailsEncomendaLoja.Remetente), ct);
+        await CopiaAoDono(e, m, [new EmailAnexo(nome, pdf)], ct);
         e.FaturaEnviadaEm = DateTime.UtcNow;
         await _repo.SaveAsync(ct);
         await _audit.LogAsync(AuditAction.Update, nameof(EncomendaLoja), e.Id, new { e.Referencia, operation = "fatura_enviada", numero, para = e.Email }, e.TenantId, null, ct);
@@ -611,7 +612,8 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         if (para.Length > 160 || !EmailRx.IsMatch(para)) throw new ValidationException("email_invalido", "Escreve um email válido para receber os testes.");
 
         var e = EmailsEncomendaLoja.Exemplo();
-        const string link = "https://lopestech.pt/loja";
+        // 17/12: abre uma encomenda de EXEMPLO na página de seguimento (o site mostra-a sem ir ao servidor).
+        var link = $"{_opt.SiteBase.TrimEnd('/')}/loja/encomenda?ref={e.Referencia}&t=exemplo";
         var emails = new List<EmailEncomenda>
         {
             EmailsEncomendaLoja.ReferenciaMultibanco(e, "12537", "544 241 017", e.TotalCents / 100m, DateTime.Today.AddDays(3), link),
@@ -688,6 +690,24 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
                 EmailsEncomendaLoja.ResponderPara, EmailsEncomendaLoja.Remetente), ct);
         }
         catch (Exception ex) { _log.LogWarning(ex, "Email da encomenda {Ref} não enviado", e.Referencia); }
+        await CopiaAoDono(e, m, null, ct);
+    }
+
+    /// <summary>
+    /// 17/12 (Bruno: «quero receber como se fosse no lugar deles»): cada email que o cliente recebe vai também, igual
+    /// (mesmo link de seguimento e mesmo anexo), para o email da empresa — com «[Cópia do cliente]» no assunto.
+    /// Nunca falha a operação.
+    /// </summary>
+    private async Task CopiaAoDono(EncomendaLoja e, EmailEncomenda m, IReadOnlyList<EmailAnexo>? anexos, CancellationToken ct)
+    {
+        try
+        {
+            var dono = _tenants is null ? null : (await _tenants.FindByIdAsync(e.TenantId, ct))?.Email;
+            if (string.IsNullOrWhiteSpace(dono) || string.Equals(dono, e.Email, StringComparison.OrdinalIgnoreCase)) return;
+            await _email.SendAsync(new EmailMessage(dono, $"[Cópia do cliente] {m.Assunto}", m.Html, m.Texto, anexos,
+                null, EmailsEncomendaLoja.Remetente), ct);
+        }
+        catch (Exception ex) { _log.LogWarning(ex, "Cópia ao dono do email da encomenda {Ref} não enviada", e.Referencia); }
     }
 
     /// <summary>Link privado de seguimento (precisa do token, guardado cifrado desde 14/12). Encomendas antigas → a loja.</summary>
