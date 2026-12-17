@@ -46,6 +46,8 @@ export interface CompraLinha {
   vendas?: CompraLinhaVenda[] | null;
   /** 15/12: IMEI do equipamento (regime da margem). */
   imei?: string | null;
+  /** 17/12: peças gastas a preparar o equipamento (por unidade, sem IVA) — só no lucro. */
+  custoPreparacao?: number | null;
 }
 
 export interface CompraDocumento {
@@ -92,6 +94,8 @@ export interface CompraLinhaWrite {
   skuFornecedor?: string | null;
   /** 15/12: IMEI (obrigatório em regime da margem). */
   imei?: string | null;
+  /** 17/12: peças gastas a preparar o equipamento (por unidade, sem IVA) — só no lucro. */
+  custoPreparacao?: number | null;
 }
 
 export interface CompraDocumentoWrite {

@@ -71,6 +71,7 @@ public class VendaConfiguration : IEntityTypeConfiguration<Venda>, IEntityTypeCo
         builder.Property(x => x.Descricao).HasMaxLength(300).IsRequired();
         builder.Property(x => x.IvaRate).HasPrecision(5, 2);
         builder.Property(x => x.Imei).HasMaxLength(16);
+        builder.Property(x => x.CustoPreparacaoUnitario).HasPrecision(12, 2);
         builder.Property(x => x.Imei2).HasMaxLength(16);
         builder.Property(x => x.Encomenda).HasConversion<int?>();
         builder.Property(x => x.EncomendaNota).HasMaxLength(300);

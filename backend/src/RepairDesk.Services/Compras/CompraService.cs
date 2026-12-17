@@ -174,6 +174,7 @@ public class CompraService : ICompraService
             linha.SkuFornecedor = CleanSku(l.SkuFornecedor) ?? linha.SkuFornecedor;
             if (l.PecaReparacao is { } peca) linha.PecaReparacao = peca;
             linha.Imei = l.Imei;
+            if (l.CustoPreparacao is { } prep) linha.CustoPreparacao = Math.Round(Math.Max(0m, prep), 2);
             ligar.Add((linha, l));
         }
         await LigarArtigosAsync(ligar, fornecedor, ct);
@@ -469,6 +470,7 @@ public class CompraService : ICompraService
         SkuFornecedor = CleanSku(l.SkuFornecedor),
         PecaReparacao = l.PecaReparacao ?? false,
         Imei = l.Imei,
+        CustoPreparacao = Math.Round(Math.Max(0m, l.CustoPreparacao ?? 0m), 2),
     };
 
     private static string? CleanSku(string? sku)
@@ -575,7 +577,7 @@ public class CompraService : ICompraService
                 u.IvaDaVenda, u.PrecoFinalComIva, u.IvaAPagarEstado,
                 l.Quantidade * l.PrecoUnitarioPago, l.Quantidade * u.CustoSemIva,
                 l.SkuFornecedor, l.ArtigoId, l.Artigo?.Nome, l.PecaReparacao,
-                PortesDoDocumento(d, unidadesDoc), Imei: l.Imei);
+                PortesDoDocumento(d, unidadesDoc), Imei: l.Imei, CustoPreparacao: l.CustoPreparacao);
         }).ToList();
 
         var totalLinhas = linhas.Sum(l => l.TotalPago);

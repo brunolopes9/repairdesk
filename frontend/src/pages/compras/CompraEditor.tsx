@@ -46,6 +46,7 @@ interface LinhaForm {
   vendas: CompraLinhaVenda[];
   /** 15/12: IMEI (regime da margem). */
   imei: string;
+  prep: string;
 }
 
 interface DocForm {
@@ -65,7 +66,7 @@ interface DocForm {
 }
 
 const novaLinha = (): LinhaForm => ({
-  key: crypto.randomUUID(), id: null, numero: null, descricao: '', quantidade: '1', preco: '', taxa: '', lucro: '', localizacao: '', movimentos: 0, sku: '', artigoNome: null, emStock: 0, vendas: [], despesa: false, imei: '',
+  key: crypto.randomUUID(), id: null, numero: null, descricao: '', quantidade: '1', preco: '', taxa: '', lucro: '', localizacao: '', movimentos: 0, sku: '', artigoNome: null, emStock: 0, vendas: [], despesa: false, imei: '', prep: '',
 });
 
 const hoje = () => new Date().toISOString().slice(0, 10);
@@ -103,6 +104,7 @@ function fromDoc(doc: CompraDocumento): { form: DocForm; linhas: LinhaForm[] } {
       vendas: l.vendas ?? [],
       despesa: false,
       imei: l.imei ?? '',
+      prep: l.custoPreparacao ? num(l.custoPreparacao) : '',
     })),
   };
 }
@@ -282,6 +284,7 @@ export default function CompraEditor() {
           localizacao: l.localizacao.trim() || null,
           skuFornecedor: l.sku.trim() || null,
           imei: form.regimeMargem ? l.imei.replace(/\D/g, '') || null : null,
+          custoPreparacao: form.regimeMargem ? parseDecimal(l.prep) ?? 0 : null,
         })),
     };
   }
@@ -571,7 +574,13 @@ export default function CompraEditor() {
                         {form.regimeMargem ? (
                           <input aria-label="IMEI" inputMode="numeric" value={l.imei} onChange={(e) => setLinha(l.key, { imei: e.target.value })}
                             className={`${inputCls} min-h-8 w-44 py-1 font-mono text-xs`} placeholder="IMEI (*#06#)" maxLength={20} />
-                        ) : (
+                        ) : null}
+                        {form.regimeMargem && (
+                          <input aria-label="Peças gastas a preparar (€ sem IVA)" inputMode="decimal" value={l.prep} onChange={(e) => setLinha(l.key, { prep: e.target.value })}
+                            className={`${inputCls} min-h-8 w-48 py-1 text-xs`} placeholder="Peças da reparação € s/ IVA"
+                            title="Bateria, vidro… que gastaste a preparar este equipamento (sem IVA). Conta no lucro; não entra na margem do IVA." />
+                        )}
+                        {form.regimeMargem ? null : (
                           <input aria-label="SKU do fornecedor" value={l.sku} onChange={(e) => setLinha(l.key, { sku: e.target.value })}
                             className={`${inputCls} min-h-8 w-36 py-1 text-xs`} placeholder="SKU do fornecedor" maxLength={64} />
                         )}

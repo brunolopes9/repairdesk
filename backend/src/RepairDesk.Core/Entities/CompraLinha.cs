@@ -57,6 +57,10 @@ public class CompraLinha : BaseEntity, ITenantEntity
 
     /// <summary>15/12: IMEI do equipamento (obrigatório nas compras em regime da margem — identifica o bem).</summary>
     public string? Imei { get; set; }
+    /// <summary>17/12 (Bruno: «nem tudo é lucro»): peças gastas a preparar ESTE equipamento antes de o vender (bateria,
+    /// vidro…), por unidade, sem IVA. Conta no custo e no lucro da venda, mas NÃO na margem do IVA (DL 199/96: a margem é
+    /// venda − preço pago ao particular; o IVA dessas peças deduz-se na fatura delas).</summary>
+    public decimal CustoPreparacao { get; set; }
 
     public int QuantidadeEmStock => Quantidade - QuantidadeVendida - QuantidadeAbatida;
 }

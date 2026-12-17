@@ -187,6 +187,24 @@ public class MoloniApiTests : IClassFixture<MoloniApiFactory>
     }
 
     [Fact]
+    public async Task RegimeMargem_PecasDaPreparacao_ContamNoLucroMasNaoNoIva()
+    {
+        // 17/12 (Bruno: «gastei 30 € em bateria — nem tudo é lucro»): 130 € ao particular + 30 € de peças, vende a 240 €.
+        var client = await ClienteMoloniAsync();
+        var forn = await Post<FornecedorDto>(client, "/api/fornecedores",
+            new FornecedorWriteRequest($"Particular {Guid.NewGuid():N}", null, null, null, null, null, null, true, false, RegimeIvaFornecedor.Nacional, null));
+        var compra = await Post<CompraDocumentoDto>(client, "/api/compras", new CompraDocumentoWriteRequest(forn.Id, new DateTime(2026, 12, 10),
+            "DV-9/2026", null, "MB WAY", 0m, null, null, null,
+            [new CompraLinhaWriteRequest(null, "iPhone 13 128 GB", 1, 130m, 0m, null, null, CustoPreparacao: 30m)], RegimeMargem: true));
+        compra.Linhas.Single().CustoPreparacao.Should().Be(30m);
+        var venda = await Post<VendaDto>(client, "/api/vendas", new VendaWriteRequest(VendaTipo.Produto, null, null, null, null,
+            [new VendaLinhaWriteRequest(null, compra.Linhas.Single().Id, "iPhone 13 128 GB", 1, 24000)], VendaEstado.Entregue, PaymentMethod.MBWay));
+        var item = venda.Items.Single();
+        item.IvaCents.Should().Be(2057, "(240 − 130) × 23/123 — as peças não entram na margem");
+        item.Lucro.Should().Be(59.43m, "240 − 130 − 20,57 de IVA − 30 de peças");
+    }
+
+    [Fact]
     public async Task Balcao_ComMoloniLigado_SaiFaturaReciboLogo()
     {
         var client = await ClienteMoloniAsync();

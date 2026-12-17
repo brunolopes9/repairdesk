@@ -564,6 +564,7 @@ public class VendaService : IVendaService
         item.CustoUnitarioPago = lote?.PrecoUnitarioPago;
         item.TaxaIvaCompra = lote?.TaxaIvaCompra;
         item.RegimeMargem = lote?.Documento?.RegimeMargem == true;
+        item.CustoPreparacaoUnitario = lote is { CustoPreparacao: > 0 } ? lote.CustoPreparacao : null;
         // 20/11 (Bruno): os portes da compra entram no custo de cada unidade (divididos por igual).
         var doc = lote?.Documento;
         var unidades = doc?.Linhas?.Sum(x => x.Quantidade) ?? 0;
@@ -660,6 +661,8 @@ public class VendaService : IVendaService
             ? IvaEngine.VendaMargem(i.Quantidade, i.TotalCents / 100m, i.CustoUnitarioPago ?? 0m, i.IvaRate / 100m)
             : IvaEngine.VendaPorTotal(i.Quantidade, i.TotalCents / 100m, i.CustoUnitarioPago ?? 0m, i.TaxaIvaCompra ?? 0m, i.IvaRate / 100m);
         if (i.PortesUnitarioSemIva is > 0 and var pu) c = c with { Lucro = c.Lucro - Math.Round(i.Quantidade * pu, 2) };
+        // 17/12: peças gastas a preparar o equipamento — custo real, fora da margem do IVA.
+        if (i.CustoPreparacaoUnitario is > 0 and var prep) c = c with { Lucro = c.Lucro - Math.Round(i.Quantidade * prep, 2) };
         if (i.PorForaCents <= 0) return c;
         // Sprint 680: a parte por fora não tem IVA — entra inteira no cobrado e no lucro (o custo já está no faturado).
         var pf = i.PorForaCents / 100m;

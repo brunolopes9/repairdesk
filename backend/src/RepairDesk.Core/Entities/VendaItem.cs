@@ -21,6 +21,8 @@ public class VendaItem : BaseEntity, ITenantEntity
     public decimal? PortesUnitarioSemIva { get; set; }
     /// <summary>20/11: o mesmo, como foi pago (com IVA) — para mostrar o custo total c/ IVA.</summary>
     public decimal? PortesUnitario { get; set; }
+    /// <summary>17/12: peças gastas a preparar o equipamento (snapshot da compra, por unidade, sem IVA) — só no lucro.</summary>
+    public decimal? CustoPreparacaoUnitario { get; set; }
     public required string Descricao { get; set; }
     public int Quantidade { get; set; }
     public int PrecoUnitarioCents { get; set; }

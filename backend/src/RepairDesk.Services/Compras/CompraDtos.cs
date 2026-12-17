@@ -37,7 +37,9 @@ public sealed record CompraLinhaDto(
     /// <summary>Sprint 589: as vendas que tiraram unidades deste lote, com o lucro real de cada uma.</summary>
     IReadOnlyList<CompraLinhaVendaDto>? Vendas = null,
     /// <summary>15/12: IMEI do equipamento (compras em regime da margem).</summary>
-    string? Imei = null);
+    string? Imei = null,
+    /// <summary>17/12: peças gastas a preparar o equipamento (por unidade, sem IVA).</summary>
+    decimal CustoPreparacao = 0m);
 
 /// <summary>Sprint 589: uma venda de um lote — preço cobrado (c/ IVA) e lucro real (depois da peça e do IVA).</summary>
 public sealed record CompraLinhaVendaDto(Guid VendaId, int Numero, DateTime Data, int Quantidade, decimal TotalComIva, decimal Lucro,
@@ -88,7 +90,9 @@ public sealed record CompraLinhaWriteRequest(
     /// <summary>Sprint 581: peça de reparação (sem artigo). Null = mantém.</summary>
     bool? PecaReparacao = null,
     /// <summary>15/12: IMEI (obrigatório em regime da margem).</summary>
-    string? Imei = null);
+    string? Imei = null,
+    /// <summary>17/12: peças gastas a preparar o equipamento (por unidade, sem IVA). Null = mantém.</summary>
+    decimal? CustoPreparacao = null);
 
 public sealed record CompraDocumentoWriteRequest(
     Guid FornecedorId,
