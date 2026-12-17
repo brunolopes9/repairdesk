@@ -234,7 +234,9 @@ export default function CompraEditor() {
   // fica bloqueado — é um documento emitido. Lucro, localização, pagamento e notas são nossos e editam-se.
   // Um erro de leitura da IA corrige-se com "Corrigir dados da fatura" (só administrador, fica na auditoria).
   const [corrigir, setCorrigir] = useState(false);
-  const bloqueada = !isNew && !!existente.data && !existente.data.faturaEmFalta && !existente.data.stockInicial && !corrigir;
+  // 17/12: na compra a particular (margem) o «documento» é a declaração de venda que a LopesTech preenche — corrige-se à vontade.
+  const bloqueada = !isNew && !!existente.data && !existente.data.faturaEmFalta && !existente.data.stockInicial
+    && !existente.data.regimeMargem && !corrigir;
 
   // Sprint 586: "Vender" — abre uma venda nova com estes lotes (texto da fatura em português, preço sugerido).
   const paraVender = linhas.filter((l) => l.id && l.emStock > 0);

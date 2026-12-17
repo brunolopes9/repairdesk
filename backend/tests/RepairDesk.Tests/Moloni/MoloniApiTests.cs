@@ -157,6 +157,36 @@ public class MoloniApiTests : IClassFixture<MoloniApiFactory>
     }
 
     [Fact]
+    public async Task RegimeMargem_CompraCorrigidaDepoisDaVenda_FaturaAoEntregarSaiEmMargem()
+    {
+        // 17/12 (encomenda LT-176): o iPhone foi vendido na loja quando a compra ainda era «stock inicial» (custo 0);
+        // a compra passou depois a regime da margem (130 €). Ao entregar/faturar, a venda tem de ir buscar a margem.
+        var client = await ClienteMoloniAsync();
+        var forn = await Post<FornecedorDto>(client, "/api/fornecedores",
+            new FornecedorWriteRequest($"Particular {Guid.NewGuid():N}", null, null, null, null, null, null, true, false, RegimeIvaFornecedor.Nacional, null));
+        var compra = await Post<CompraDocumentoDto>(client, "/api/compras", new CompraDocumentoWriteRequest(forn.Id, new DateTime(2026, 12, 14),
+            null, null, null, 0m, null, null, null, [new CompraLinhaWriteRequest(null, "iPhone 13 128 GB", 1, 0m, 0m, null, null)], StockInicial: true));
+        var lote = compra.Linhas.Single();
+        var venda = await Post<VendaDto>(client, "/api/vendas", new VendaWriteRequest(VendaTipo.Produto, null, null, null, null,
+            [new VendaLinhaWriteRequest(null, lote.Id, "iPhone 13 128 GB", 1, 23319)], VendaEstado.Pronta, PaymentMethod.MBWay));
+        venda.Items.Single().RegimeMargem.Should().BeFalse();
+
+        var put = await client.PutAsJsonAsync($"/api/compras/{compra.Id}", new CompraDocumentoWriteRequest(forn.Id, new DateTime(2026, 12, 14),
+            "001/2026", null, "MB WAY", 0m, null, 130m, null,
+            [new CompraLinhaWriteRequest(lote.Id, "iPhone 13 128 GB", 1, 130m, 0m, null, null)], CorrigirDadosDaFatura: true, RegimeMargem: true));
+        put.StatusCode.Should().Be(HttpStatusCode.OK, await put.Content.ReadAsStringAsync());
+
+        var entregue = await Post<VendaDto>(client, $"/api/vendas/{venda.Id}/estado", new MudarEstadoVendaRequest(VendaEstado.Entregue, PaymentMethod.MBWay));
+        var item = entregue.Items.Single();
+        item.RegimeMargem.Should().BeTrue("o snapshot da entrega lê a compra atual");
+        item.IvaCents.Should().Be(1930, "(233,19 − 130) × 23/123 = 19,30 €");
+
+        await Post<VendaDto>(client, $"/api/vendas/{venda.Id}/moloni/emitir", new MoloniEmitirRequest(MoloniDocumento.FaturaRecibo, PaymentMethod: PaymentMethod.MBWay));
+        var l0 = _factory.Moloni.Chamadas.Last(c => c.Operacao == "invoiceReceiptCreate").Variaveis!["d"]!["products"]![0]!;
+        l0["exemptionReason"]!.GetValue<string>().Should().Be("M13");
+    }
+
+    [Fact]
     public async Task Balcao_ComMoloniLigado_SaiFaturaReciboLogo()
     {
         var client = await ClienteMoloniAsync();
