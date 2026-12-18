@@ -67,6 +67,18 @@ public sealed class AlertaStockService : IAlertaStockService
     {
         var emStock = catalogo.Produtos.Where(p => p.Disponibilidade != "Esgotado").ToDictionary(p => p.Slug);
         if (emStock.Count == 0 || !_email.IsConfigured) return 0;
+        // 18/12: duas sincronizações do catálogo ao mesmo tempo mandavam o mesmo aviso 2×. Uma de cada vez por empresa;
+        // a segunda não espera (a primeira já trata dos pendentes).
+        var trinco = Trincos.GetOrAdd(_tenant.TenantId ?? Guid.Empty, _ => new SemaphoreSlim(1, 1));
+        if (!await trinco.WaitAsync(0, ct)) return 0;
+        try { return await EnviarPendentesAsync(emStock, ct); }
+        finally { trinco.Release(); }
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, SemaphoreSlim> Trincos = new();
+
+    private async Task<int> EnviarPendentesAsync(Dictionary<string, CatalogoProdutoDto> emStock, CancellationToken ct)
+    {
         var pendentes = await _repo.DosSlugsAsync(emStock.Keys.ToList(), ct);
         var site = _opt.SiteBase.TrimEnd('/');
         var enviados = 0;
@@ -85,11 +97,11 @@ public sealed class AlertaStockService : IAlertaStockService
                     "<p style=\"font-size:12px;color:#666\">Este foi o único email deste aviso: o teu endereço já foi apagado da nossa lista de avisos.</p>",
                     $"Olá! Já voltou a haver {p.Titulo}: {url}\n\nEste foi o único email deste aviso; o teu endereço já foi apagado."), ct);
                 _repo.Remove(a);
+                await _repo.SaveAsync(CancellationToken.None); // gravado logo: se o processo parar a meio, ninguém recebe 2×
                 enviados++;
             }
             catch (Exception ex) { _log.LogWarning(ex, "Aviso de stock não enviado ({Slug})", a.Slug); }
         }
-        if (enviados > 0) await _repo.SaveAsync(ct);
         return enviados;
     }
 
