@@ -446,6 +446,20 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         return l;
     }
 
+    /// <summary>
+    /// 18/12: uma referência Multibanco por pagar ~20 h depois recebe UM lembrete (antes de expirar). Muitas compras
+    /// ficam esquecidas — o lembrete com a referência à mão recupera parte delas. Idempotente (LembretePagamentoEm).
+    /// </summary>
+    private async Task LembrarPagamentoAsync(EncomendaLoja e, CancellationToken ct)
+    {
+        var agora = DateTime.UtcNow;
+        if (e.Estado != EncomendaLojaEstado.AguardaPagamento || e.MetodoPagamento != "mb" || e.LembretePagamentoEm is not null) return;
+        if (e.MbReferencia is null || e.MbValidade is not { } validade || agora - e.CreatedAt < TimeSpan.FromHours(20) || agora > validade) return;
+        e.LembretePagamentoEm = agora;
+        await _repo.SaveAsync(ct);
+        await EmailCliente(e, EmailsEncomendaLoja.LembretePagamento(e, e.MbEntidade ?? "", e.MbReferencia, e.TotalCents / 100m, validade, LinkSeguimento(e)), ct);
+    }
+
     public async Task<int> VerificarPagamentosPendentesAsync(CancellationToken ct = default)
     {
         if (_noSite is null) return 0;
@@ -457,7 +471,8 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         {
             if (await _repo.FindAsync(id, ct) is not { } e) continue;
             await VerificarAsync(e, ct);
-            if (e.Estado == EncomendaLojaEstado.Paga) n++;
+            if (e.Estado == EncomendaLojaEstado.Paga) { n++; continue; }
+            await LembrarPagamentoAsync(e, ct);
         }
         return n;
     }
@@ -625,6 +640,7 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         var emails = new List<EmailEncomenda>
         {
             EmailsEncomendaLoja.ReferenciaMultibanco(e, "12537", "544 241 017", e.TotalCents / 100m, DateTime.Today.AddDays(3), link),
+            EmailsEncomendaLoja.LembretePagamento(e, "12537", "544 241 017", e.TotalCents / 100m, DateTime.Today.AddDays(2), link),
             EmailsEncomendaLoja.Confirmada(e, link),
             EmailsEncomendaLoja.Fatura(e, "FR REPARACAO/123", link),
         };

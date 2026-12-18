@@ -18,4 +18,14 @@ public class EmailsEncomendaLojaTests
         var pasta = Environment.GetEnvironmentVariable("EMAIL_PREVIEW");
         if (!string.IsNullOrEmpty(pasta)) File.WriteAllText(Path.Combine(pasta, "confirmada.html"), m.Html);
     }
+
+    [Fact]
+    public void LembretePagamento_TrocaAIntroducao_EMantemAReferencia()
+    {
+        var e = EmailsEncomendaLoja.Exemplo();
+        var m = EmailsEncomendaLoja.LembretePagamento(e, "12537", "544 241 017", 20m, new DateTime(2026, 12, 20), "https://lopestech.pt/loja/encomenda?ref=x&t=y");
+        m.Assunto.Should().StartWith("Ainda vais a tempo");
+        m.Html.Should().Contain("ainda está à espera do pagamento").And.Contain("544 241 017").And.Contain("20/12");
+        m.Html.Should().NotContain("está registada e fica reservada até ao pagamento");
+    }
 }

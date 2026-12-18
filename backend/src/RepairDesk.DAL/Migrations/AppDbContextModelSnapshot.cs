@@ -1964,6 +1964,9 @@ namespace RepairDesk.DAL.Migrations
                     b.Property<bool>("IsDeleted")
                         .HasColumnType("bit");
 
+                    b.Property<DateTime?>("LembretePagamentoEm")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("Localidade")
                         .IsRequired()
                         .HasMaxLength(80)

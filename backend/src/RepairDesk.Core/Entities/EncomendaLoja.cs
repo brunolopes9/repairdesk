@@ -52,6 +52,8 @@ public class EncomendaLoja : BaseEntity, ITenantEntity
     public DateTime? PagaEm { get; set; }
     /// <summary>17/12: quando passou a «Em preparação» (histórico na página do cliente).</summary>
     public DateTime? EmPreparacaoEm { get; set; }
+    /// <summary>18/12: lembrete de pagamento Multibanco enviado (só um por encomenda).</summary>
+    public DateTime? LembretePagamentoEm { get; set; }
     public DateTime? EnviadaEm { get; set; }
     public DateTime? EntregueEm { get; set; }
     public DateTime? CanceladaEm { get; set; }

@@ -58,6 +58,18 @@ public static class EmailsEncomendaLoja
         return Montar(e, $"Referência Multibanco da encomenda {e.Referencia}", "Falta só o pagamento", corpo, 0, link, texto);
     }
 
+    /// <summary>18/12: lembrete único (~20 h depois) de uma referência Multibanco ainda por pagar — recupera vendas esquecidas.</summary>
+    public static EmailEncomenda LembretePagamento(EncomendaLoja e, string entidade, string referencia, decimal valor, DateTime? validade, string link)
+    {
+        var m = ReferenciaMultibanco(e, entidade, referencia, valor, validade, link);
+        var aviso = Paragrafo($"Olá {Nome(e)}, a encomenda <b>{e.Referencia}</b> ainda está à espera do pagamento — os artigos continuam reservados"
+            + (validade is { } v ? $" até <b>{v:dd/MM}</b>." : ".") + " Se já pagaste, ignora este email: a confirmação chega sozinha.")
+            + Paragrafo("Alguma dúvida ou preferes pagar por MB WAY? Responde a este email ou fala pelo WhatsApp 920 182 332.", Cinza);
+        var html = m.Html.Replace(Paragrafo($"Olá {Nome(e)}, a encomenda <b>{e.Referencia}</b> está registada e fica reservada até ao pagamento."), aviso);
+        return m with { Assunto = $"Ainda vais a tempo: a encomenda {e.Referencia} está reservada", Html = html,
+            Texto = $"Olá {Nome(e)}, a encomenda {e.Referencia} ainda aguarda pagamento.\n" + m.Texto };
+    }
+
     public static EmailEncomenda Confirmada(EncomendaLoja e, string link)
     {
         var corpo = Paragrafo($"Olá {Nome(e)}, obrigado pela confiança! O pagamento da encomenda <b>{e.Referencia}</b> foi confirmado.")
