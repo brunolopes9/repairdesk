@@ -54,6 +54,9 @@ public class EncomendaLoja : BaseEntity, ITenantEntity
     public DateTime? EmPreparacaoEm { get; set; }
     /// <summary>18/12: lembrete de pagamento Multibanco enviado (só um por encomenda).</summary>
     public DateTime? LembretePagamentoEm { get; set; }
+    /// <summary>18/12: token de concorrência — o callback do ifthenpay, o polling do site e o job podem confirmar o
+    /// mesmo pagamento ao mesmo tempo; só quem grava primeiro cria a venda (o outro recebe conflito e sai).</summary>
+    public Guid Versao { get; set; } = Guid.NewGuid();
     public DateTime? EnviadaEm { get; set; }
     public DateTime? EntregueEm { get; set; }
     public DateTime? CanceladaEm { get; set; }

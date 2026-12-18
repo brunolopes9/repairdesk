@@ -85,6 +85,8 @@ public interface IEncomendaLojaService
     Task<IReadOnlyList<string>> MetodosPagamentoAsync(CancellationToken ct = default);
     /// <summary>23/11: pergunta ao ifthenpay pelos pagamentos no site ainda pendentes (Multibanco pago mais tarde). Devolve quantos confirmou.</summary>
     Task<int> VerificarPagamentosPendentesAsync(CancellationToken ct = default);
+    /// <summary>18/12: o ifthenpay avisou um pagamento com valor diferente do total — não se confirma, mas o dono fica a saber.</summary>
+    Task RegistarValorDiferenteAsync(EncomendaLoja e, string? valorRecebido, CancellationToken ct = default);
 
     Task<IReadOnlyList<EncomendaLojaDto>> ListAsync(CancellationToken ct = default);
     Task<EncomendaLojaDto> GetAsync(Guid id, CancellationToken ct = default);
@@ -166,7 +168,7 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
 
         var dados = ValidarCliente(req);
         var pedidas = (req.Linhas ?? Array.Empty<CheckoutLinhaRequest>())
-            .Where(l => !string.IsNullOrWhiteSpace(l.Slug))
+            .Where(l => l is not null && !string.IsNullOrWhiteSpace(l.Slug))
             .GroupBy(l => l.Slug.Trim())
             .Select(g => (Slug: g.Key, Quantidade: g.Sum(l => l.Quantidade)))
             .ToList();
@@ -174,6 +176,8 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         if (pedidas.Count > MaxLinhas) throw new ValidationException("carrinho_grande", $"No máximo {MaxLinhas} produtos diferentes por encomenda.");
 
         var produtos = (await _loja.ProdutosParaVendaAsync(pedidas.Select(p => p.Slug).ToList(), ct)).ToDictionary(p => p.Slug);
+        // 18/12: encomendas por pagar (dentro da janela) seguram as unidades — o email diz «fica reservada».
+        var reservadas = await _repo.UnidadesReservadasAsync(produtos.Values.Select(p => p.Id).ToList(), dados.Email, ct);
         var linhas = new List<EncomendaLojaLinha>();
         foreach (var (slug, qtd) in pedidas)
         {
@@ -183,8 +187,10 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
                 throw new ValidationException("quantidade_invalida", $"«{p.Titulo}»: quantidade entre 1 e {MaxQuantidade}.");
             if (p.ArtigoId is null || p.Disponibilidade != LojaDisponibilidade.EmStock)
                 throw new ValidationException("produto_sem_stock", $"«{p.Titulo}» não está em stock para envio imediato.");
-            if (p.Unidades is { } un && qtd > un)
-                throw new ValidationException("stock_insuficiente", $"«{p.Titulo}»: só temos {un} em stock.");
+            if (p.Unidades is { } un && qtd > un - reservadas.GetValueOrDefault(p.Id))
+                throw new ValidationException("stock_insuficiente", Math.Max(0, un - reservadas.GetValueOrDefault(p.Id)) == 0
+                    ? $"«{p.Titulo}» está reservado noutra encomenda à espera de pagamento. Volta a tentar mais tarde ou fala pelo WhatsApp 920 182 332."
+                    : $"«{p.Titulo}»: só há {un - reservadas.GetValueOrDefault(p.Id)} disponível(eis).");
             linhas.Add(new EncomendaLojaLinha
             {
                 TenantId = tenantId, ProdutoLojaId = p.Id, ArtigoId = p.ArtigoId, Slug = p.Slug, Titulo = p.Titulo,
@@ -197,7 +203,7 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         if (!string.IsNullOrWhiteSpace(req.CodigoDesconto))
         {
             if (_descontos is null) throw new ValidationException("codigo_desconto_invalido", "Este código de desconto não é válido.");
-            desconto = await _descontos.AplicarAsync(req.CodigoDesconto, linhas.Select(l => l.PrecoUnitarioCents * l.Quantidade).ToList(), ct);
+            desconto = await _descontos.AplicarAsync(req.CodigoDesconto, linhas.Select(l => l.PrecoUnitarioCents * l.Quantidade).ToList(), ct, dados.Email);
             for (var i = 0; i < linhas.Count; i++) linhas[i].DescontoCents = desconto.PorLinha[i];
         }
 
@@ -358,6 +364,11 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
             e.Problema = "Pagamento recebido depois de a encomenda ter expirado/sido cancelada — confirma o stock ou reembolsa.";
         e.Estado = EncomendaLojaEstado.Paga;
         e.CanceladaEm = null;
+        // 18/12: reivindica o pagamento ANTES de criar a venda — se o callback, o polling do site e o job confirmarem ao
+        // mesmo tempo, só o primeiro a gravar segue; os outros recebem conflito e saem (sem 2.ª venda nem stock a dobrar).
+        e.Versao = Guid.NewGuid();
+        try { await _repo.SaveAsync(ct); }
+        catch (ConflictException) { _log.LogInformation("Pagamento da encomenda {Ref} já confirmado por outro processo.", e.Referencia); return; }
 
         try
         {
@@ -393,6 +404,19 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         await Avisar(e, $"🛒 Encomenda online {e.Referencia} paga", $"{e.Nome} · {e.TotalCents / 100m:0.00} € · {e.Linhas.Sum(l => l.Quantidade)} artigo(s)"
             + (e.Problema is null ? "" : " · ⚠ ver problema"), ct);
         await EmailCliente(e, EmailsEncomendaLoja.Confirmada(e, LinkSeguimento(e)), ct);
+    }
+
+    public async Task RegistarValorDiferenteAsync(EncomendaLoja e, string? valorRecebido, CancellationToken ct = default)
+    {
+        var txt = (valorRecebido ?? "?").Trim();
+        if (txt.Length > 20) txt = txt[..20];
+        var problema = $"Pagamento de {txt} € recebido, mas o total é {e.TotalCents / 100m:0.00} € — confirma no ifthenpay antes de enviar.";
+        if (e.Problema == problema) return; // o ifthenpay repete o callback
+        e.Problema = problema;
+        await _repo.SaveAsync(ct);
+        await _audit.LogAsync(AuditAction.Update, nameof(EncomendaLoja), e.Id, new { e.Referencia, operation = "valor_diferente", valorRecebido = txt }, e.TenantId, null, ct);
+        await EmailDono(e, $"⚠ Encomenda {e.Referencia}: pagamento com valor diferente ({txt} €)", problema, ct);
+        await Avisar(e, $"⚠ Encomenda {e.Referencia}: valor pago diferente", problema, ct);
     }
 
     public async Task ExpirarAsync(EncomendaLoja e, CancellationToken ct = default)
@@ -474,6 +498,12 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
             if (e.Estado == EncomendaLojaEstado.Paga) { n++; continue; }
             await LembrarPagamentoAsync(e, ct);
         }
+        // 18/12: pagamentos por link (cartão/Apple/Google Pay) abandonados — o link do ifthenpay expira em 3 dias; a encomenda
+        // deixava de aparecer como pendente só à mão. Expira-se (o stock e o código de desconto ficam livres).
+        var linkLimite = DateTime.UtcNow.AddDays(-3);
+        foreach (var id in (await _repo.ListAsync(ct)).Where(x => x.Estado == EncomendaLojaEstado.AguardaPagamento
+            && x.MetodoPagamento is not ("mb" or "mbway") && x.CreatedAt < linkLimite).Select(x => x.Id).ToList())
+            if (await _repo.FindAsync(id, ct) is { } velha) await ExpirarAsync(velha, ct);
         return n;
     }
 
@@ -616,7 +646,7 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
     {
         if (_descontos is null) throw new ValidationException("codigo_desconto_invalido", "Este código de desconto não é válido.");
         var pedidas = (req.Linhas ?? Array.Empty<CheckoutLinhaRequest>())
-            .Where(l => !string.IsNullOrWhiteSpace(l.Slug) && l.Quantidade is >= 1 and <= MaxQuantidade)
+            .Where(l => l is not null && !string.IsNullOrWhiteSpace(l.Slug) && l.Quantidade is >= 1 and <= MaxQuantidade)
             .GroupBy(l => l.Slug.Trim()).Select(g => (Slug: g.Key, Quantidade: g.Sum(l => l.Quantidade))).Take(MaxLinhas).ToList();
         if (pedidas.Count == 0) throw new ValidationException("carrinho_vazio", "O carrinho está vazio.");
         var produtos = (await _loja.ProdutosParaVendaAsync(pedidas.Select(p => p.Slug).ToList(), ct)).ToDictionary(p => p.Slug);

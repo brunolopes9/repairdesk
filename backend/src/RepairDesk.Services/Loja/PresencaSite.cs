@@ -38,7 +38,11 @@ public sealed class PresencaSite
         string? encomenda, string? cliente, string? dispositivo, string? sistema, string? origem, DateTime agora)
     {
         var chave = $"{tenantId:N}:{sessao}";
-        if (_visitas.Count >= Max && !_visitas.ContainsKey(chave)) Limpar(agora);
+        if (_visitas.Count >= Max && !_visitas.ContainsKey(chave))
+        {
+            Limpar(agora);
+            if (_visitas.Count >= Max) return false; // 18/12: teto real — uma enxurrada de sessões falsas não enche a memória
+        }
         var e = _visitas.GetOrAdd(chave, _ => new Estado
         {
             TenantId = tenantId, Sessao = sessao, Visitante = visitante, Inicio = agora, PaginaDesde = agora,

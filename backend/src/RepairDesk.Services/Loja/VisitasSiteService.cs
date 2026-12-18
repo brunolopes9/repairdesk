@@ -146,9 +146,15 @@ public sealed partial class VisitasSiteService : IVisitasSiteService
     }
 
     /// <summary>Push ao dono quando alguém abre o checkout (uma vez por visita) — para acompanhar a compra ao vivo.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, DateTime> UltimoAvisoCheckout = new();
+
     private async Task AvisarCheckout(Guid tenantId, string? cliente, decimal? valor, CancellationToken ct)
     {
         if (_push is null) return;
+        // 18/12: no máximo 1 aviso a cada 2 min por empresa — o evento vem do browser e pode ser forjado em série.
+        var agora = DateTime.UtcNow;
+        if (UltimoAvisoCheckout.TryGetValue(tenantId, out var ultimo) && agora - ultimo < TimeSpan.FromMinutes(2)) return;
+        UltimoAvisoCheckout[tenantId] = agora;
         try
         {
             var quem = string.IsNullOrWhiteSpace(cliente) ? "Um visitante" : cliente.Split(' ', StringSplitOptions.RemoveEmptyEntries)[0];

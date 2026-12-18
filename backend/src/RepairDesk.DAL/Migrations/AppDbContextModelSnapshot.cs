@@ -1058,6 +1058,9 @@ namespace RepairDesk.DAL.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("nvarchar(160)");
 
+                    b.Property<DateTime?>("EmailConfirmadoEm")
+                        .HasColumnType("datetime2");
+
                     b.Property<int>("FalhasLogin")
                         .HasColumnType("int");
 
@@ -2074,6 +2077,10 @@ namespace RepairDesk.DAL.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<Guid?>("VendaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("Versao")
+                        .IsConcurrencyToken()
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");

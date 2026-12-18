@@ -13,5 +13,7 @@ public interface IEncomendaLojaRepository
     Task<bool> ReferenciaExisteAsync(string referencia, CancellationToken ct = default);
     Task AddAsync(EncomendaLoja encomenda, CancellationToken ct = default);
     /// <summary>Grava e atribui o nº visível às novas (com nova tentativa se houver colisão).</summary>
+    /// <summary>18/12: unidades seguras por encomendas ainda por pagar (dentro da janela do método), por produto da loja.</summary>
+    Task<IReadOnlyDictionary<Guid, int>> UnidadesReservadasAsync(IReadOnlyCollection<Guid> produtoIds, string? excluirEmail, CancellationToken ct = default);
     Task SaveAsync(CancellationToken ct = default);
 }

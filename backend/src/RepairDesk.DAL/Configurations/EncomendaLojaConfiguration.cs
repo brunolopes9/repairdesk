@@ -21,6 +21,7 @@ public class EncomendaLojaConfiguration : IEntityTypeConfiguration<EncomendaLoja
         builder.Property(x => x.CodigoPostal).HasMaxLength(10).IsRequired();
         builder.Property(x => x.Localidade).HasMaxLength(80).IsRequired();
         builder.Property(x => x.Notas).HasMaxLength(500);
+        builder.Property(x => x.Versao).IsConcurrencyToken();
         builder.Property(x => x.FaturacaoNome).HasMaxLength(120);
         builder.Property(x => x.FaturacaoMorada).HasMaxLength(200);
         builder.Property(x => x.FaturacaoCodigoPostal).HasMaxLength(10);

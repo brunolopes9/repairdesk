@@ -149,9 +149,10 @@ public class EncomendasLojaTests : IClassFixture<RepairDeskApiFactory>
         var stripe = _app.Services.GetRequiredService<StripeFalso>();
         stripe.Pedidos.Single(p => p.Referencia == r.Referencia).Linhas.Sum(l => l.PrecoUnitarioCents * l.Quantidade).Should().Be(9690);
 
-        // Ainda não pago: o código continua livre (um pagamento abandonado não o gasta).
+        // 18/12: ainda por pagar, mas dentro da janela do pagamento — o código fica reservado (não serve noutra encomenda
+        // aberta ao mesmo tempo). Um pagamento abandonado liberta-o quando a janela passa.
         (await anon.PostAsJsonAsync($"/api/public/loja/{slug}/desconto",
-            new ValidarCodigoRequest(codigo, [new CheckoutLinhaRequest(produto.Slug, 1)]))).StatusCode.Should().Be(HttpStatusCode.OK);
+            new ValidarCodigoRequest(codigo, [new CheckoutLinhaRequest(produto.Slug, 1)]))).StatusCode.Should().Be(HttpStatusCode.UnprocessableEntity);
 
         (await Webhook(anon, Evento("checkout.session.completed", stripe.SessaoDe(r.Referencia), "paid"))).StatusCode.Should().Be(HttpStatusCode.OK);
         var enc = (await admin.GetFromJsonAsync<List<EncomendaLojaDto>>("/api/loja/encomendas"))!.Single(x => x.Referencia == r.Referencia);

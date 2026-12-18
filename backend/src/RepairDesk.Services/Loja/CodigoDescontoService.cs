@@ -38,7 +38,7 @@ public interface ICodigoDescontoService
     /// Valida o código para estes totais de linha (cêntimos, já com quantidade) e reparte o desconto. Lança
     /// <see cref="ValidationException"/> com a mensagem para o cliente se não valer.
     /// </summary>
-    Task<DescontoAplicado> AplicarAsync(string? codigo, IReadOnlyList<long> totaisLinha, CancellationToken ct = default);
+    Task<DescontoAplicado> AplicarAsync(string? codigo, IReadOnlyList<long> totaisLinha, CancellationToken ct = default, string? email = null);
 }
 
 /// <summary>
@@ -130,7 +130,7 @@ public sealed class CodigoDescontoService : ICodigoDescontoService
         await _audit.LogAsync(AuditAction.Delete, nameof(CodigoDesconto), c.Id, new { c.Codigo }, c.TenantId, null, ct);
     }
 
-    public async Task<DescontoAplicado> AplicarAsync(string? codigo, IReadOnlyList<long> totaisLinha, CancellationToken ct = default)
+    public async Task<DescontoAplicado> AplicarAsync(string? codigo, IReadOnlyList<long> totaisLinha, CancellationToken ct = default, string? email = null)
     {
         var texto = Normalizar(codigo);
         // Mensagem igual para «não existe» e «desativado»: não ajuda a adivinhar códigos.
@@ -138,7 +138,8 @@ public sealed class CodigoDescontoService : ICodigoDescontoService
         if (c is null || !c.Ativo) throw new ValidationException("codigo_desconto_invalido", "Este código de desconto não é válido.");
         if (c.ValidoAte is { } ate && Hoje() > ate)
             throw new ValidationException("codigo_desconto_expirado", "Este código de desconto já expirou.");
-        if (c.UtilizacoesMax is { } max && (await _repo.UsosAsync([c.Id], ct)).GetValueOrDefault(c.Id) >= max)
+        // 18/12: as encomendas por pagar do próprio cliente não contam (pode ter gerado MB e querer pagar por MB WAY).
+        if (c.UtilizacoesMax is { } max && (await _repo.UsosAsync([c.Id], ct, email)).GetValueOrDefault(c.Id) >= max)
             throw new ValidationException("codigo_desconto_usado", "Este código de desconto já foi utilizado.");
         var subtotal = totaisLinha.Sum();
         if (c.MinimoCents is { } min && subtotal < min)

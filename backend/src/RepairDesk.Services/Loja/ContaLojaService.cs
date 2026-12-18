@@ -173,6 +173,7 @@ public sealed class ContaLojaService : IContaLojaService
         if (c is null || c.ResetExpiraEm is not { } exp || exp < DateTime.UtcNow)
             throw new ValidationException("reset_invalido", "O link expirou ou já foi usado. Pede um novo.");
         c.PasswordHash = Hasher.HashPassword(c, req.Password);
+        c.EmailConfirmadoEm ??= DateTime.UtcNow; // 18/12: usou o link enviado para o email — o email é dele
         c.ResetTokenHash = null;
         c.ResetExpiraEm = null;
         c.FalhasLogin = 0;
@@ -198,6 +199,15 @@ public sealed class ContaLojaService : IContaLojaService
             await _repo.AddAsync(c, ct);
             await _audit.LogAsync(AuditAction.Create, nameof(ClienteLoja), c.Id, new { c.Email, social = true }, tenantId, null, ct);
         }
+        else if (c.EmailConfirmadoEm is null)
+        {
+            // 18/12: conta criada com palavra-passe e nunca confirmada — pode ter sido registada por outra pessoa com o
+            // email desta. O dono real do email entra agora pelo Google/Facebook: a palavra-passe e as sessões antigas caem.
+            c.PasswordHash = Hasher.HashPassword(c, Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)));
+            await _repo.RemoverSessoesAsync(c.Id, ct);
+            await _audit.LogAsync(AuditAction.Update, nameof(ClienteLoja), c.Id, new { c.Email, operation = "email_confirmado_social" }, tenantId, null, ct);
+        }
+        c.EmailConfirmadoEm ??= DateTime.UtcNow;
         c.FalhasLogin = 0;
         c.BloqueadoAte = null;
         c.UltimoLoginEm = DateTime.UtcNow;

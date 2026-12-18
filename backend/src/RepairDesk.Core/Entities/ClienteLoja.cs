@@ -14,6 +14,8 @@ public class ClienteLoja : BaseEntity, ITenantEntity
     public required string Email { get; set; }
     public string? Telefone { get; set; }
     public required string PasswordHash { get; set; }
+    /// <summary>18/12: email provado (entrou com Google/Facebook ou usou o link de redefinição). Null = só registo com palavra-passe.</summary>
+    public DateTime? EmailConfirmadoEm { get; set; }
     public int FalhasLogin { get; set; }
     public DateTime? BloqueadoAte { get; set; }
     /// <summary>SHA-256 do token de «esqueci a palavra-passe» (o token só vai no email).</summary>

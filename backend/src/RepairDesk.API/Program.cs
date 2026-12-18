@@ -560,6 +560,21 @@ try
                 AutoReplenishment = true
             });
         });
+        // 18/12: pedidos «leves» do site (visitas a cada 20 s, seguimento do pagamento a cada 3 s) — balde próprio por IP e
+        // mais largo: em redes móveis (CGNAT) muitos clientes partilham o IP e não podem gastar o limite do checkout.
+        opt.AddPolicy("loja-leve", ctx =>
+        {
+            if (disablePublicPortalRateLimit)
+                return RateLimitPartition.GetNoLimiter("loja-leve");
+            var key = "leve:" + (ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown");
+            return RateLimitPartition.GetFixedWindowLimiter(key, _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 400,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            });
+        });
         // 14/12: códigos de desconto do carrinho — chega para enganos ao escrever, trava quem tenta adivinhar.
         opt.AddPolicy("loja-desconto", ctx =>
         {

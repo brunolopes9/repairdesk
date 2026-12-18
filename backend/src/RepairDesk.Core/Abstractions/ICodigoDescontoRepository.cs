@@ -10,7 +10,7 @@ public interface ICodigoDescontoRepository
     Task<CodigoDesconto?> FindByCodigoAsync(string codigo, CancellationToken ct = default);
     Task<IReadOnlyList<CodigoDesconto>> ListAsync(CancellationToken ct = default);
     /// <summary>Usos por código = encomendas PAGAS que o usaram (as canceladas depois de pagas também contam).</summary>
-    Task<IReadOnlyDictionary<Guid, int>> UsosAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+    Task<IReadOnlyDictionary<Guid, int>> UsosAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default, string? excluirPendentesDoEmail = null);
     Task AddAsync(CodigoDesconto codigo, CancellationToken ct = default);
     void Remove(CodigoDesconto codigo);
     Task SaveAsync(CancellationToken ct = default);

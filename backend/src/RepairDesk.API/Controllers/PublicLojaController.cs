@@ -75,7 +75,7 @@ public sealed class PublicLojaController : ControllerBase
     }
 
     [HttpGet("{intakeSlug}/encomendas/{referencia}")]
-    [EnableRateLimiting("public-portal")]
+    [EnableRateLimiting("loja-leve")]
     public async Task<ActionResult<EncomendaPublicaDto>> Encomenda(string intakeSlug, string referencia, [FromQuery] string t, CancellationToken ct)
     {
         if (!await EntrarNaEmpresa(intakeSlug, ct)) return NotFound();
@@ -150,7 +150,7 @@ public sealed class PublicLojaController : ControllerBase
     // ---- Sprint 661: newsletter (confirmação dupla) ----
 
     [HttpPost("{intakeSlug}/newsletter")]
-    [EnableRateLimiting("auth-reset")]
+    [EnableRateLimiting("loja-desconto")]
     public async Task<IActionResult> SubscreverNewsletter(string intakeSlug, [FromBody] SubscreverNewsletterRequest req, CancellationToken ct)
     {
         // Campo-armadilha preenchido = bot: mesma resposta, nada guardado nem enviado.
@@ -186,7 +186,7 @@ public sealed class PublicLojaController : ControllerBase
     /// compras sem conta, o nome vem da encomenda (pela referência).
     /// </summary>
     [HttpPost("{intakeSlug}/eventos")]
-    [EnableRateLimiting("public-portal")]
+    [EnableRateLimiting("loja-leve")]
     [RequestSizeLimit(40_000)]
     public async Task<IActionResult> Eventos(string intakeSlug, [FromServices] IVisitasSiteService visitas, CancellationToken ct)
     {
@@ -201,7 +201,11 @@ public sealed class PublicLojaController : ControllerBase
         string? cliente = null;
         if (!string.IsNullOrWhiteSpace(req.Loja)) cliente = (await _conta.ClienteDaSessaoAsync(req.Loja, ct))?.Nome;
         if (cliente is null && req.E.FirstOrDefault(e => e.T is "compra" or "pagamento" or "checkout" && !string.IsNullOrWhiteSpace(e.Rf)) is { } ev)
-            cliente = (await _repo.FindByReferenciaAsync(ev.Rf!.Trim(), ct))?.Nome;
+        {
+            // 18/12: as referências são sequenciais (fáceis de adivinhar) — só se junta o nome a uma encomenda acabada de fazer.
+            var enc = await _repo.FindByReferenciaAsync(ev.Rf!.Trim(), ct);
+            if (enc is not null && DateTime.UtcNow - enc.CreatedAt < TimeSpan.FromHours(2)) cliente = enc.Nome;
+        }
         await visitas.RegistarAsync(req, Request.Headers.UserAgent.ToString(), cliente, ct);
         return NoContent();
     }
@@ -209,7 +213,7 @@ public sealed class PublicLojaController : ControllerBase
     // ---- Sprint 682: «Avisa-me quando houver» ----
 
     [HttpPost("{intakeSlug}/alertas-stock")]
-    [EnableRateLimiting("auth-reset")]
+    [EnableRateLimiting("loja-desconto")]
     public async Task<IActionResult> AlertaStock(string intakeSlug, [FromBody] AlertaStockRequest req,
         [FromServices] IAlertaStockService alertas, CancellationToken ct)
     {
@@ -248,6 +252,7 @@ public sealed class PublicLojaController : ControllerBase
         {
             // Nunca confirmar um valor diferente do total — fica registado para o dono ver.
             _log.LogError("Callback do ifthenpay com valor {Valor} diferente do total {Total} da encomenda {Ref}", amount, e.TotalCents / 100m, e.Referencia);
+            await _service.RegistarValorDiferenteAsync(e, amount, ct); // 18/12: antes só ficava no log — agora o dono é avisado
             return Ok();
         }
         var metodoTxt = string.IsNullOrWhiteSpace(metodo) ? "ifthenpay" : $"ifthenpay {metodo.Trim()}";
