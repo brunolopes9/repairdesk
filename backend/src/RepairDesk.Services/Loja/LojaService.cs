@@ -499,8 +499,8 @@ public sealed class LojaService : ILojaService
         p.Slug, CategoriaSlug(p.Categoria), p.Titulo, p.Marca, p.Modelo, p.Estado.ToString(), p.Grau?.ToString(),
         CondicaoSchema(p.Estado), p.GarantiaMeses, p.Disponibilidade.ToString(), p.PrecoCents / 100m, p.Cor, p.RamGb,
         p.ArmazenamentoGb, p.Descricao, LerSpecs(p.SpecsJson),
-        p.SeoTitulo ?? Corta($"{p.Titulo} | LopesTech", 70)!,
-        p.SeoDescricao ?? Corta($"{p.Titulo} por {p.PrecoCents / 100m:0.00} € — {EstadoTexto(p.Estado)}, garantia de {p.GarantiaMeses} meses. LopesTech, Viseu.", 170)!,
+        p.SeoTitulo ?? TituloSeo(p.Titulo),
+        p.SeoDescricao ?? CortaPalavra($"{p.Titulo} por {p.PrecoCents / 100m:0.00} € — {EstadoTexto(p.Estado)}, garantia de {p.GarantiaMeses} meses. Envio para todo o país em 1 a 2 dias úteis.", 160),
         p.Fotos.Where(f => f.Enviada).OrderBy(f => f.Ordem)
             .Select(f => new CatalogoFotoDto(_storage?.CreateDownloadUrl(f.StorageKey, ValidadeLeitura) ?? "", f.Alt ?? p.Titulo)).ToList(),
         p.UpdatedAt ?? p.CreatedAt,
@@ -561,6 +561,24 @@ public sealed class LojaService : ILojaService
 
     private static string? TrimOrNull(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
     private static string? Corta(string? s, int max) => s is null ? null : s.Length <= max ? s : s[..max];
+
+    /// <summary>18/12 (auditoria SEO): o Google mostra ~60 caracteres. «Título | LopesTech» quando cabe; senão só o título,
+    /// cortado no fim de uma palavra (antes cortava-se aos 70 a meio da palavra: «…Galaxy A14 (A145) Pre»).</summary>
+    public static string TituloSeo(string titulo)
+    {
+        var t = titulo.Trim();
+        var comMarca = $"{t} | LopesTech";
+        return comMarca.Length <= 60 ? comMarca : CortaPalavra(t, 60);
+    }
+
+    public static string CortaPalavra(string s, int max)
+    {
+        s = s.Trim();
+        if (s.Length <= max) return s;
+        var corte = s.LastIndexOf(' ', max);
+        var r = (corte >= max / 2 ? s[..corte] : s[..max]).TrimEnd(' ', ',', '—', '-', '–', '(', '/', '|', '·');
+        return r;
+    }
 }
 
 internal static class ProdutoLojaExtensions
