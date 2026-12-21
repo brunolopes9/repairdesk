@@ -14,6 +14,7 @@ import {
   type RepairRequestOrigem,
 } from '../../lib/repairRequests/api';
 import { toast } from '../../lib/toast';
+import { emailValido, sugestaoEmail } from '../../lib/emailCliente';
 import { useAutosave } from '../../lib/useAutosave';
 import { AutosaveStatus } from '../../components/ui';
 import Modal from '../../components/Modal';
@@ -781,9 +782,13 @@ function onlyDigits(value: string): string {
 
 function LeadContactActions({ request }: { request: RepairRequestDto }) {
   const waPhone = whatsappPhone(request.telefone);
-  const subject = `Pedido de reparacao - ${request.equipamento}`;
-  const body = `Ola ${request.nome},\n\nRecebemos o teu pedido sobre ${request.equipamento}. Consegues trazer o equipamento a loja ou enviar mais detalhes?\n\nObrigado.`;
-  const whatsappText = `Ola ${request.nome}, e da LopesTech. Recebemos o teu pedido sobre ${request.equipamento}. Consegues trazer o equipamento a loja ou enviar mais detalhes?`;
+  const primeiro = request.nome.trim().split(/\s+/)[0] ?? request.nome;
+  const subject = `Re: o teu pedido — ${request.equipamento}`;
+  const body = `Olá ${primeiro},\n\nRecebi o teu pedido sobre ${request.equipamento}. Consegues trazer o equipamento à loja ou enviar mais detalhes?\n\nObrigado,\nLopesTech`;
+  const whatsappText = `Olá ${primeiro}, é da LopesTech. Recebi o teu pedido sobre ${request.equipamento}. Consegues trazer o equipamento à loja ou enviar mais detalhes?`;
+  // 21/12: email com erro (ex.: «nome@hotmail.combia te») — o mailto não abria. Usa-se a correção provável e avisa-se.
+  const emailOk = emailValido(request.email);
+  const emailUsar = emailOk ? request.email!.trim() : sugestaoEmail(request.email);
 
   if (!request.telefone && !request.email) return null;
 
@@ -807,9 +812,27 @@ function LeadContactActions({ request }: { request: RepairRequestDto }) {
           <MessageCircle size={12} /> WhatsApp
         </a>
       )}
-      {request.email && (
+      {request.email && !emailOk && (
+        <span
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+          title={`O cliente escreveu «${request.email}»`}
+        >
+          <AlertTriangle size={12} /> Email com erro{emailUsar ? ` — provavelmente ${emailUsar}` : ' — liga ou usa o WhatsApp'}
+        </span>
+      )}
+      {emailUsar && (
+        <button
+          type="button"
+          onClick={() => { void navigator.clipboard?.writeText(emailUsar).then(() => toast.success('Email copiado')); }}
+          className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+          title={`Copiar ${emailUsar}`}
+        >
+          Copiar email
+        </button>
+      )}
+      {emailUsar && (
         <a
-          href={`mailto:${request.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}
+          href={`mailto:${emailUsar}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`}
           className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1.5 text-xs font-medium text-brand-700 hover:bg-brand-100 dark:border-brand-900/60 dark:bg-brand-950/30 dark:text-brand-300"
         >
           <Mail size={12} /> Email

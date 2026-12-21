@@ -13,6 +13,9 @@ public class Tenant : BaseEntity
     public string? Country { get; set; } = "PT";
     public string? Phone { get; set; }
     public string? Email { get; set; }
+    /// <summary>21/12 (Bruno): para onde vão os pedidos de contacto do site (ex.: contacto@lopestech.pt), para responder
+    /// ao cliente desse endereço. Vazio = <see cref="Email"/>.</summary>
+    public string? EmailPedidos { get; set; }
     public string? Website { get; set; }
     public string? Iban { get; set; }
     public string? CaePrincipal { get; set; }

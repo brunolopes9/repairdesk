@@ -3750,6 +3750,9 @@ namespace RepairDesk.DAL.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<string>("EmailPedidos")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("FaturasEmailEndereco")
                         .HasMaxLength(120)
                         .HasColumnType("nvarchar(120)");

@@ -227,6 +227,15 @@ function EmpresaSection({
           className={inputCls}
         />
       </Field>
+      <Field label="Email para pedidos de clientes" hint="Os pedidos do formulário do site chegam aqui, para responderes ao cliente deste endereço (ex.: contacto@lopestech.pt). Vazio = o email acima.">
+        <input
+          type="email"
+          value={form.emailPedidos ?? ''}
+          onChange={(e) => update('emailPedidos', e.target.value || null)}
+          className={inputCls}
+          placeholder="contacto@lopestech.pt"
+        />
+      </Field>
       <Field label="Website">
         <input
           type="url"

@@ -72,6 +72,10 @@ public class PublicRepairRequestController : ControllerBase
         if (nome.Length is < 2 or > 120) return BadRequest(new { code = "invalid_nome" });
         if (equipamento.Length is < 2 or > 120) return BadRequest(new { code = "invalid_equipamento" });
         if (descricao.Length is < 5 or > 2000) return BadRequest(new { code = "invalid_descricao" });
+        // 21/12: email com erro = o cliente nunca recebe resposta. Pede-se a correção logo no formulário.
+        if (!string.IsNullOrWhiteSpace(req.Email) && !RepairDesk.Core.Validation.EmailCliente.Valido(req.Email))
+            return BadRequest(new { code = "invalid_email", sugestao = RepairDesk.Core.Validation.EmailCliente.Sugestao(req.Email),
+                message = "O email parece ter um erro — confirma-o (ex.: nome@gmail.com)." });
 
         var ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         // Cap anti-abuso: máx 5 pedidos por IP por tenant em 24h.
@@ -106,12 +110,15 @@ public class PublicRepairRequestController : ControllerBase
 
         // 15/12 (Bruno): o push perde-se — um pedido ficou 9 dias sem resposta. Email ao dono também, com WhatsApp
         // direto ao cliente; responder ao email responde ao cliente. Nunca falha o pedido do cliente.
-        if (_email.IsConfigured && !string.IsNullOrWhiteSpace(tenant.Email))
+        // 21/12 (Bruno): vai para o email dos pedidos (contacto@) — carregar em «Responder» responde ao cliente desse endereço.
+        var destino = RepairDesk.API.HostedServices.AvisoPedidoOnline.Destino(tenant);
+        if (_email.IsConfigured && destino is not null)
         {
             try
             {
                 var (assunto, html, texto) = RepairDesk.API.HostedServices.AvisoPedidoOnline.Novo(entity);
-                await _email.SendAsync(new EmailMessage(tenant.Email, assunto, html, texto, null, entity.Email), ct);
+                var responder = RepairDesk.Core.Validation.EmailCliente.Valido(entity.Email) ? entity.Email : null;
+                await _email.SendAsync(new EmailMessage(destino, assunto, html, texto, null, responder, $"{entity.Nome} · pedido no site"), ct);
             }
             catch (Exception ex) { _logger.LogWarning(ex, "Email do pedido online {Id} não enviado", entity.Id); }
         }

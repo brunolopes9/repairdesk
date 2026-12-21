@@ -41,6 +41,8 @@ export interface TenantSettings {
   retentionRejectedDays: number | null;
   retentionFailedDays: number | null;
   retentionApprovedPdfDays: number | null;
+  /** 21/12: para onde vão os pedidos de contacto do site (vazio = email da empresa). */
+  emailPedidos?: string | null;
 }
 
 export interface OnboardingStatus {

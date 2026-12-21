@@ -35,7 +35,9 @@ public sealed record TenantSettingsDto(
     // Sprint 175b: retention policy supplier invoices.
     int? RetentionRejectedDays,
     int? RetentionFailedDays,
-    int? RetentionApprovedPdfDays);
+    int? RetentionApprovedPdfDays,
+    // 21/12: email para os pedidos de contacto do site (vazio = Email).
+    string? EmailPedidos = null);
 
 public sealed record UpdateTenantSettingsRequest(
     string Name,
@@ -68,7 +70,9 @@ public sealed record UpdateTenantSettingsRequest(
     // Sprint 175b: retention policy. NULL = sem retention (mantém para sempre).
     int? RetentionRejectedDays,
     int? RetentionFailedDays,
-    int? RetentionApprovedPdfDays);
+    int? RetentionApprovedPdfDays,
+    // 21/12: email para os pedidos de contacto do site (vazio = Email).
+    string? EmailPedidos = null);
 
 public sealed record OnboardingStatusDto(
     bool OnboardingCompletado,

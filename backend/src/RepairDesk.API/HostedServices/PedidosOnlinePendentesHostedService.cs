@@ -61,10 +61,10 @@ public sealed class PedidosOnlinePendentesHostedService : BackgroundService
             var n = grupo.Count();
             await push.EnqueueAsync(new StaffPushJob(grupo.Key, $"⏰ {n} pedido(s) online por responder",
                 string.Join(" · ", grupo.Take(3).Select(r => $"{r.Nome} — {r.Equipamento}")), "/pedidos-online", "repair-request-pendentes"), ct);
-            if (email.IsConfigured && !string.IsNullOrWhiteSpace(tenant.Email))
+            if (email.IsConfigured && AvisoPedidoOnline.Destino(tenant) is { } destino)
             {
                 var (assunto, html, texto) = AvisoPedidoOnline.Lembrete(grupo.ToList());
-                await email.SendAsync(new EmailMessage(tenant.Email, assunto, html, texto), ct);
+                await email.SendAsync(new EmailMessage(destino, assunto, html, texto), ct);
             }
             _log.LogInformation("Lembrete de {N} pedido(s) online pendentes enviado ao tenant {Tenant}", n, grupo.Key);
         }
@@ -76,6 +76,26 @@ public static class AvisoPedidoOnline
 {
     private const string Link = "https://app.lopestech.pt/pedidos-online";
 
+    /// <summary>21/12: email dos pedidos (ex.: contacto@) ou, sem ele, o email da empresa.</summary>
+    public static string? Destino(Tenant t)
+        => !string.IsNullOrWhiteSpace(t.EmailPedidos) ? t.EmailPedidos : string.IsNullOrWhiteSpace(t.Email) ? null : t.Email;
+
+    /// <summary>Botão «Responder por email» já com o assunto e a saudação — abre o programa de email de quem lê.</summary>
+    private static string? Mailto(RepairRequest r)
+    {
+        var email = RepairDesk.Core.Validation.EmailCliente.Valido(r.Email) ? r.Email!.Trim() : RepairDesk.Core.Validation.EmailCliente.Sugestao(r.Email);
+        if (email is null) return null;
+        var primeiro = r.Nome.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? r.Nome;
+        return $"mailto:{email}?subject={Uri.EscapeDataString($"Re: o teu pedido — {r.Equipamento}")}&body={Uri.EscapeDataString($"Olá {primeiro},\n\n")}";
+    }
+
+    private static string EmailComAviso(RepairRequest r)
+    {
+        if (string.IsNullOrWhiteSpace(r.Email) || RepairDesk.Core.Validation.EmailCliente.Valido(r.Email)) return r.Email ?? "";
+        var s = RepairDesk.Core.Validation.EmailCliente.Sugestao(r.Email);
+        return $"{r.Email} ⚠ com erro" + (s is null ? "" : $" — provavelmente {s}");
+    }
+
     public static (string Assunto, string Html, string Texto) Novo(RepairRequest r)
     {
         var assunto = $"📥 Novo pedido online — {r.Nome} · {r.Equipamento}";
@@ -83,9 +103,10 @@ public static class AvisoPedidoOnline
             + $"Equipamento: {r.Equipamento}\n\n{r.Descricao}\n\nAbrir no Mender: {Link}";
         var wa = Wa(r.Telefone);
         var html = Caixa("Novo pedido no site — responde hoje",
-            Linha("Nome", r.Nome) + Linha("Telefone", r.Telefone) + Linha("Email", r.Email) + Linha("Equipamento", r.Equipamento)
+            Linha("Nome", r.Nome) + Linha("Telefone", r.Telefone) + Linha("Email", EmailComAviso(r)) + Linha("Equipamento", r.Equipamento)
             + $"<p style=\"margin:14px 0;padding:12px 14px;background:#F4F4F5;border-radius:8px;white-space:pre-wrap\">{H(r.Descricao)}</p>"
-            + Botao("Abrir no Mender", Link) + (wa is null ? "" : " " + Botao("Responder no WhatsApp", wa, "#16A34A")));
+            + (Mailto(r) is { } m ? "<p style=\"margin:0 0 8px;color:#71717A;font-size:13px\">Responde a este email (botão «Responder») e a resposta vai direta ao cliente.</p>" + Botao("Responder por email", m) + " " : "")
+            + Botao("Abrir no Mender", Link, "#52525B") + (wa is null ? "" : " " + Botao("Responder no WhatsApp", wa, "#16A34A")));
         return (assunto, html, texto);
     }
 
@@ -98,11 +119,14 @@ public static class AvisoPedidoOnline
         {
             var dias = Math.Max(1, (int)(DateTime.UtcNow - r.CreatedAt).TotalDays);
             sb.Append($"<tr><td style=\"padding:10px 0;border-bottom:1px solid #E4E4E7\"><b>{H(r.Nome)}</b> · {H(r.Equipamento)}"
-                + $"<br><span style=\"color:#71717A;font-size:13px\">{H(r.Telefone ?? r.Email ?? "")} · há {dias} dia(s)</span>"
-                + $"<br><span style=\"font-size:13px\">{H(Corta(r.Descricao, 160))}</span></td></tr>");
+                + $"<br><span style=\"color:#71717A;font-size:13px\">{H(string.Join(" · ", new[] { r.Telefone, EmailComAviso(r) }.Where(x => !string.IsNullOrWhiteSpace(x))))} · há {dias} dia(s)</span>"
+                + $"<br><span style=\"font-size:13px\">{H(Corta(r.Descricao, 160))}</span>"
+                + (Mailto(r) is { } m ? $"<br><a href=\"{H(m)}\" style=\"font-size:13px;font-weight:600;color:#2563EB\">✉ Responder por email</a>" : "")
+                + (Wa(r.Telefone) is { } w ? $" &nbsp; <a href=\"{H(w)}\" style=\"font-size:13px;font-weight:600;color:#16A34A\">WhatsApp</a>" : "")
+                + "</td></tr>");
             tx.Append($"- {r.Nome} · {r.Equipamento} · {r.Telefone ?? r.Email} · há {dias} dia(s)\n");
         }
-        var html = Caixa(assunto, $"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">{sb}</table><p style=\"margin:16px 0 0\">{Botao("Responder agora", Link)}</p>");
+        var html = Caixa(assunto, $"<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\">{sb}</table><p style=\"margin:16px 0 0\">{Botao("Abrir os pedidos no Mender", Link)}</p>");
         return (assunto, html, tx + $"\nAbrir no Mender: {Link}");
     }
 

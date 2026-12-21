@@ -58,6 +58,10 @@ public class TenantSettingsService : ITenantSettingsService
         tenant.Country = string.IsNullOrWhiteSpace(req.Country) ? "PT" : req.Country.Trim().ToUpperInvariant();
         tenant.Phone = Clean(req.Phone);
         tenant.Email = Clean(req.Email);
+        var emailPedidos = Clean(req.EmailPedidos);
+        if (emailPedidos is not null && !RepairDesk.Core.Validation.EmailCliente.Valido(emailPedidos))
+            throw new ValidationException("email_pedidos_invalido", "O email para pedidos de clientes não parece válido.");
+        tenant.EmailPedidos = emailPedidos;
         tenant.Website = Clean(req.Website);
         tenant.Iban = Clean(req.Iban)?.Replace(" ", "").ToUpperInvariant();
         tenant.CaePrincipal = Clean(req.CaePrincipal);
@@ -182,5 +186,6 @@ public class TenantSettingsService : ITenantSettingsService
         t.GoogleReviewUrl,
         t.RetentionRejectedDays,
         t.RetentionFailedDays,
-        t.RetentionApprovedPdfDays);
+        t.RetentionApprovedPdfDays,
+        t.EmailPedidos);
 }
