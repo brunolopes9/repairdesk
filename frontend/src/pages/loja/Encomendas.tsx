@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, FileText, Mail, PackageCheck, Send, Truck } from 'lucide-react';
+import { AlertTriangle, Eye, FileText, Mail, PackageCheck, Send, Truck } from 'lucide-react';
 import { Button, EmptyState, PageHeader, SkeletonTable } from '../../components/ui';
 import { useConfirm } from '../../components/ConfirmDialog';
+import Modal from '../../components/Modal';
 import { apiErrorMessage } from '../../lib/errors';
 import { toast } from '../../lib/toast';
 import { euro } from '../../lib/loja/api';
@@ -11,7 +12,7 @@ import { openPdfInNewTab } from '../../lib/downloadPdf';
 import { moloniApi } from '../../lib/moloni/api';
 import { visitasApi } from '../../lib/loja/visitas';
 import { Percurso } from './visitasUi';
-import { ENCOMENDA_ESTADO_LABEL, EncomendaEstado, encomendasApi, type Encomenda } from '../../lib/loja/encomendas';
+import { ENCOMENDA_ESTADO_LABEL, EncomendaEstado, encomendasApi, linkCtt, type Encomenda } from '../../lib/loja/encomendas';
 
 const COR: Record<EncomendaEstado, string> = {
   0: 'bg-zinc-100 text-zinc-600', 1: 'bg-amber-100 text-amber-800', 2: 'bg-sky-100 text-sky-800', 3: 'bg-indigo-100 text-indigo-800',
@@ -102,17 +103,83 @@ function EmailsTeste() {
   );
 }
 
-/** 14/12: fatura da encomenda — emitir (Moloni, com nome/NIF/morada/desconto), rever o PDF e só depois enviar. */
+/** 22/12: a fatura tal como vai ser emitida — cliente, morada fiscal, linhas, IVA e total — antes de carregar em «Emitir». */
+function PreviaFatura({ e, aberto, onClose, onEmitir, emitindo }: {
+  e: Encomenda; aberto: boolean; onClose: () => void; onEmitir: () => void; emitindo: boolean;
+}) {
+  const q = useQuery({ queryKey: ['loja', 'encomendas', e.id, 'previa'], queryFn: () => encomendasApi.previaFatura(e.id), enabled: aberto, staleTime: 0 });
+  const p = q.data;
+  return (
+    <Modal open={aberto} onClose={onClose} wide title={`${p?.documento ?? 'Fatura'} de ${e.referencia} — pré-visualização`}
+      footer={(
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onClose}>Cancelar</Button>
+          <Button loading={emitindo} disabled={!p || q.isFetching} onClick={onEmitir}>Emitir {p ? `(${euro(p.total)})` : ''}</Button>
+        </div>
+      )}>
+      {q.isLoading ? <SkeletonTable columns={4} rows={3} />
+        : q.isError ? <p className="text-sm text-rose-600">{apiErrorMessage(q.error)}</p>
+        : p && (
+          <div className="space-y-4 text-sm">
+            {p.avisos.length > 0 && (
+              <ul className="space-y-1 rounded-lg bg-amber-50 p-3 text-amber-800 dark:bg-amber-900/30 dark:text-amber-200">
+                {p.avisos.map((a) => <li key={a} className="flex gap-2"><AlertTriangle size={16} className="mt-0.5 shrink-0" />{a}</li>)}
+              </ul>
+            )}
+            <div className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
+              <p className="text-xs font-medium uppercase text-zinc-500">Cliente na fatura</p>
+              <p className="font-medium">{p.clienteNome}{p.nif ? ` · NIF ${p.nif}` : ''}</p>
+              {p.morada && <p className="text-zinc-600 dark:text-zinc-300">{p.morada}, {p.codigoPostal} {p.localidade}</p>}
+              {e.faturacaoMorada && <p className="mt-1 text-xs text-zinc-500">Morada de faturação pedida pelo cliente (a entrega vai para {e.morada}, {e.localidade}).</p>}
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left">
+                <thead className="text-xs text-zinc-500">
+                  <tr><th className="py-1 pr-2 font-medium">Designação</th><th className="px-2 text-right font-medium">Qtd.</th>
+                    <th className="px-2 text-right font-medium">Preço c/ IVA</th><th className="px-2 text-right font-medium">IVA</th>
+                    <th className="pl-2 text-right font-medium">Total</th></tr>
+                </thead>
+                <tbody>
+                  {p.linhas.map((l, i) => (
+                    <tr key={i} className="border-t border-zinc-100 dark:border-zinc-800">
+                      <td className="py-1.5 pr-2">{l.descricao}{l.desconto > 0 && <span className="block text-xs text-emerald-700">desconto −{euro(l.desconto)}</span>}</td>
+                      <td className="px-2 text-right tabular-nums">{l.quantidade}</td>
+                      <td className="px-2 text-right tabular-nums">{euro(l.precoUnitario)}</td>
+                      <td className="px-2 text-right tabular-nums">{l.taxa > 0 ? `${l.taxa}%` : `0% (${l.motivoIsencao ?? '—'})`}</td>
+                      <td className="pl-2 text-right font-medium tabular-nums">{euro(l.total)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <div className="ml-auto w-full max-w-xs space-y-0.5 tabular-nums">
+              <p className="flex justify-between text-zinc-600"><span>Sem IVA</span><span>{euro(p.base)}</span></p>
+              <p className="flex justify-between text-zinc-600"><span>IVA</span><span>{euro(p.iva)}</span></p>
+              <p className="flex justify-between text-base font-semibold"><span>Total</span><span>{euro(p.total)}</span></p>
+              {Math.abs(p.total - e.total) > 0.005 && <p className="text-xs text-rose-600">⚠ Diferente do que o cliente pagou ({euro(e.total)}).</p>}
+            </div>
+            <p className="text-xs text-zinc-500">
+              {p.pagamento ? `Pago por ${p.pagamento}. ` : ''}{p.notas ? `Notas: ${p.notas}. ` : ''}
+              Emitida, fica comunicada à AT (só se corrige anulando). O cliente só a recebe quando carregares em «Enviar ao cliente».
+              Para mudar uma designação, edita a linha na venda antes de emitir.
+            </p>
+          </div>
+        )}
+    </Modal>
+  );
+}
+
+/** 14/12: fatura da encomenda — rever (22/12: pré-visualização), emitir no Moloni e só depois enviar. */
 function Fatura({ e }: { e: Encomenda }) {
   const qc = useQueryClient();
-  const confirm = useConfirm();
+  const [previa, setPrevia] = useState(false);
   const apos = (msg: string) => (r: Encomenda) => {
     qc.invalidateQueries({ queryKey: ['loja', 'encomendas'] });
     toast.success(msg, r.faturaNumero ?? undefined);
   };
   const emitir = useMutation({
     mutationFn: () => encomendasApi.emitirFatura(e.id),
-    onSuccess: apos('Fatura-recibo emitida — revê o PDF e envia'),
+    onSuccess: (r) => { setPrevia(false); apos('Fatura-recibo emitida — revê o PDF e envia')(r); },
     onError: (err) => toast.fromError(err, 'Não foi possível emitir a fatura.'),
   });
   const enviar = useMutation({
@@ -120,14 +187,6 @@ function Fatura({ e }: { e: Encomenda }) {
     onSuccess: apos(`Fatura enviada para ${e.email}`),
     onError: (err) => toast.fromError(err, 'Não foi possível enviar a fatura.'),
   });
-  const pedirEmitir = async () => {
-    if (await confirm({
-      title: `Emitir fatura-recibo de ${e.referencia}?`,
-      description: `${e.nif ? `Com NIF ${e.nif} — ${e.faturacaoNome ?? e.nome}, ${e.faturacaoMorada ?? e.morada}, ${e.faturacaoCodigoPostal ?? e.codigoPostal} ${e.faturacaoLocalidade ?? e.localidade}.` : 'Sem NIF (consumidor final).'}`
-        + ` Total ${euro(e.total)}${e.desconto > 0 ? `, com ${euro(e.desconto)} de desconto nas linhas` : ''}. Fica comunicada à AT; o cliente só a recebe quando carregares em «Enviar».`,
-      confirmLabel: 'Emitir',
-    })) emitir.mutate();
-  };
   const verPdf = () => {
     if (!e.vendaId) return;
     openPdfInNewTab(moloniApi.pdfPath(e.vendaId, 'fatura')).catch((err) => toast.fromError(err, 'Não foi possível abrir o PDF.'));
@@ -140,12 +199,13 @@ function Fatura({ e }: { e: Encomenda }) {
       {!e.faturaNumero ? (
         <>
           <span className="text-zinc-600 dark:text-zinc-300">Fatura por emitir · {e.nif ? `NIF ${e.nif}` : 'consumidor final'}</span>
-          <Button className="ml-auto" loading={emitir.isPending} onClick={pedirEmitir}>Emitir fatura-recibo</Button>
+          <Button className="ml-auto" leftIcon={<Eye size={15} />} onClick={() => setPrevia(true)}>Ver e emitir fatura</Button>
+          <PreviaFatura e={e} aberto={previa} onClose={() => setPrevia(false)} onEmitir={() => emitir.mutate()} emitindo={emitir.isPending} />
         </>
       ) : (
         <>
           <span className="font-medium">{e.faturaNumero}</span>
-          <span className="text-zinc-500">{e.faturaEnviadaEm ? `enviada ${data(e.faturaEnviadaEm)}` : 'ainda não enviada ao cliente'}</span>
+          <span className="text-zinc-500">{e.faturaEnviadaEm ? `enviada ao cliente ${data(e.faturaEnviadaEm)}` : 'ainda não enviada ao cliente'}</span>
           <div className="ml-auto flex gap-2">
             <Button variant="secondary" onClick={verPdf}>Ver PDF</Button>
             <Button variant={e.faturaEnviadaEm ? 'ghost' : 'primary'} leftIcon={<Send size={15} />} loading={enviar.isPending} onClick={() => enviar.mutate()}>
@@ -153,6 +213,38 @@ function Fatura({ e }: { e: Encomenda }) {
             </Button>
           </div>
         </>
+      )}
+    </div>
+  );
+}
+
+/** 22/12: o nº dos CTT à vista depois de enviada (com o link de seguimento); enquanto «Enviada» dá para o pôr ou corrigir. */
+function Seguimento({ e, valor, setValor, guardar, aGuardar }: {
+  e: Encomenda; valor: string; setValor: (v: string) => void; guardar: () => void; aGuardar: boolean;
+}) {
+  const [editar, setEditar] = useState(false);
+  if (e.estado !== EncomendaEstado.Enviada && e.estado !== EncomendaEstado.Entregue) return null;
+  const podeEditar = e.estado === EncomendaEstado.Enviada;
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-zinc-50 p-2 text-sm dark:bg-zinc-800/50">
+      <Truck size={16} className="text-zinc-500" />
+      {editar || (!e.numeroSeguimento && podeEditar) ? (
+        <>
+          <input className="min-h-9 rounded-lg border border-zinc-200 px-3 text-sm dark:border-zinc-700 dark:bg-zinc-950" placeholder="Código CTT (ex.: RR123456785PT)"
+            value={valor} onChange={(ev) => setValor(ev.target.value)} aria-label="Número de seguimento" />
+          <Button variant="secondary" loading={aGuardar} disabled={!valor.trim() || valor.trim() === e.numeroSeguimento}
+            onClick={() => { guardar(); setEditar(false); }}>Guardar e avisar o cliente</Button>
+          {editar && <Button variant="ghost" onClick={() => { setValor(e.numeroSeguimento ?? ''); setEditar(false); }}>Cancelar</Button>}
+          {!e.numeroSeguimento && <span className="text-amber-700">Sem código CTT — o cliente não consegue seguir a encomenda.</span>}
+        </>
+      ) : e.numeroSeguimento ? (
+        <>
+          <span className="text-zinc-600 dark:text-zinc-300">CTT</span>
+          <a className="font-medium text-brand-600 hover:underline" href={linkCtt(e.numeroSeguimento)} target="_blank" rel="noreferrer">{e.numeroSeguimento}</a>
+          {podeEditar && <Button variant="ghost" className="ml-auto" onClick={() => setEditar(true)}>Corrigir</Button>}
+        </>
+      ) : (
+        <span className="text-zinc-500">Enviada sem código CTT.</span>
       )}
     </div>
   );
@@ -213,6 +305,8 @@ function Cartao({ e }: { e: Encomenda }) {
         {e.vendaId && <> · <Link className="text-brand-600 hover:underline" to={`/vendas/${e.vendaId}`}>ver venda</Link></>}
       </p>
       <PercursoNoSite referencia={e.referencia} />
+      <Seguimento e={e} valor={seguimento} setValor={setSeguimento} aGuardar={mudar.isPending}
+        guardar={() => mudar.mutate(EncomendaEstado.Enviada)} />
       <Fatura e={e} />
       {(e.estado === EncomendaEstado.Paga || e.estado === EncomendaEstado.EmPreparacao || e.estado === EncomendaEstado.Enviada) && (
         <div className="mt-3 flex flex-wrap items-center gap-2">

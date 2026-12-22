@@ -93,6 +93,8 @@ public interface IEncomendaLojaService
     Task<EncomendaLojaDto> MudarEstadoAsync(Guid id, MudarEstadoEncomendaRequest req, CancellationToken ct = default);
     /// <summary>14/12: emite a fatura-recibo no Moloni com os dados da encomenda (nome, NIF, morada, desconto). Não envia.</summary>
     Task<EncomendaLojaDto> EmitirFaturaAsync(Guid id, CancellationToken ct = default);
+    /// <summary>22/12: a fatura que «Emitir» vai criar (cliente, linhas, IVA, total) — sem emitir.</summary>
+    Task<MoloniPreviaDto> PreVisualizarFaturaAsync(Guid id, CancellationToken ct = default);
     /// <summary>14/12: envia a fatura (PDF em anexo) ao cliente — depois de o dono a rever.</summary>
     Task<EncomendaLojaDto> EnviarFaturaAsync(Guid id, CancellationToken ct = default);
     Task<EmailsTesteResultado> EmailsTesteAsync(EmailsTesteRequest req, CancellationToken ct = default);
@@ -134,12 +136,15 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
     private readonly ICodigoDescontoService? _descontos;
     private readonly IMoloniService? _moloni;
     private readonly ISecretProtector? _secrets;
+    private readonly IClienteRepository? _clientes;
 
     public EncomendaLojaService(IEncomendaLojaRepository repo, ILojaService loja, IArtigoService artigos, IVendaService vendas,
         IStripeCheckout stripe, IOptions<StripeOptions> opt, ITenantContext tenant, IAuditLogger audit, IEmailSender email,
         IStaffPushQueue push, ILogger<EncomendaLojaService> log, IPagamentoNoSite? noSite = null, ITenantRepository? tenants = null,
-        ICodigoDescontoService? descontos = null, IMoloniService? moloni = null, ISecretProtector? secrets = null)
+        ICodigoDescontoService? descontos = null, IMoloniService? moloni = null, ISecretProtector? secrets = null,
+        IClienteRepository? clientes = null)
     {
+        _clientes = clientes;
         _descontos = descontos;
         _moloni = moloni;
         _secrets = secrets;
@@ -372,9 +377,7 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
 
         try
         {
-            var linhas = (await _artigos.LinhasVendaAsync(e.Linhas
-                .Where(l => l.ArtigoId is not null)
-                .Select(l => new BalcaoLinhaRequest(l.ArtigoId!.Value, l.Quantidade, (int)l.PrecoUnitarioCents)).ToList(), ct)).ToList();
+            var linhas = await LinhasDaVendaAsync(e, ct);
             // 14/12: o desconto do código reparte-se pelas linhas de produto da venda (o artigo pode sair de mais de um lote).
             if (e.DescontoCents > 0)
             {
@@ -385,7 +388,7 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
             var notas = $"Encomenda online {e.Referencia} — {e.Nome}, {e.Telefone}, {e.Email}"
                         + (e.Nif is null ? "" : $", NIF {e.Nif}")
                         + $". Enviar para: {e.Morada}, {e.CodigoPostal} {e.Localidade}." + (e.Notas is null ? "" : $" Nota: {e.Notas}");
-            var venda = await _vendas.CreateAsync(new VendaWriteRequest(VendaTipo.Produto, null, null, null,
+            var venda = await _vendas.CreateAsync(new VendaWriteRequest(VendaTipo.Produto, await ClienteDaEncomendaAsync(e, ct), null, null,
                 notas.Length > 1000 ? notas[..1000] : notas, linhas, VendaEstado.Pronta, MetodoVenda(e)), ct);
             e.VendaId = venda.Id;
         }
@@ -405,6 +408,69 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
             + (e.Problema is null ? "" : " · ⚠ ver problema"), ct);
         await EmailCliente(e, EmailsEncomendaLoja.Confirmada(e, LinkSeguimento(e)), ct);
     }
+
+    /// <summary>
+    /// 22/12: as linhas da venda, artigo a artigo (lotes FIFO). Na fatura vai o nome do produto como está na loja — é o
+    /// que o cliente comprou, em português (antes ia o nome do fornecedor do artigo, ex.: «Batería … y 2»). Só quando
+    /// vários produtos da loja apontam para o mesmo artigo com nomes diferentes fica o nome do artigo.
+    /// </summary>
+    private async Task<List<VendaLinhaWriteRequest>> LinhasDaVendaAsync(EncomendaLoja e, CancellationToken ct)
+    {
+        var linhas = new List<VendaLinhaWriteRequest>();
+        // Artigos diferentes nunca partilham lotes — um pedido por artigo não tira a mesma unidade duas vezes.
+        foreach (var g in e.Linhas.Where(l => l.ArtigoId is not null).GroupBy(l => l.ArtigoId!.Value))
+        {
+            var doArtigo = await _artigos.LinhasVendaAsync(
+                g.Select(l => new BalcaoLinhaRequest(g.Key, l.Quantidade, (int)l.PrecoUnitarioCents)).ToList(), ct);
+            var titulos = g.Select(l => l.Titulo.Trim()).Where(t => t.Length > 0).Distinct().ToList();
+            linhas.AddRange(titulos.Count == 1 ? doArtigo.Select(l => l with { Descricao = titulos[0] }) : doArtigo);
+        }
+        return linhas;
+    }
+
+    /// <summary>
+    /// 22/12: o cliente da encomenda passa a cliente do Mender (a venda deixa de aparecer como «Consumidor final»).
+    /// Com NIF: o cliente com esse NIF ou um novo (nunca outro cliente só pelo email — teria outro NIF). Sem NIF: o do
+    /// mesmo email ou um novo. Falhar aqui não pode impedir a venda de um pagamento já recebido.
+    /// </summary>
+    internal async Task<Guid?> ClienteDaEncomendaAsync(EncomendaLoja e, CancellationToken ct)
+    {
+        if (_clientes is null) return null;
+        try
+        {
+            var nif = e.Nif is null ? null : NifValidator.Normalize(e.Nif);
+            if (nif is not null && !NifValidator.IsValid(nif)) nif = null;
+            var email = e.Email.Trim();
+            var c = nif is not null ? await _clientes.FindByNifAsync(nif, ct) : await _clientes.FindByEmailAsync(email, ct);
+            if (c is null)
+            {
+                c = new Cliente { Nome = e.Nome.Trim(), Email = email, Telefone = SemEspacos(e.Telefone), Nif = nif };
+                if (nif is not null)
+                {
+                    var nomeFiscal = (e.FaturacaoNome ?? e.Nome).Trim();
+                    c.NomeFaturacao = string.Equals(nomeFiscal, c.Nome, StringComparison.OrdinalIgnoreCase) ? null : nomeFiscal;
+                    c.Morada = e.FaturacaoMorada ?? e.Morada;
+                    c.CodigoPostal = e.FaturacaoCodigoPostal ?? e.CodigoPostal;
+                    c.Localidade = e.FaturacaoLocalidade ?? e.Localidade;
+                }
+                await _clientes.AddAsync(c, ct);
+            }
+            else
+            {
+                c.Email ??= email;
+                c.Telefone ??= SemEspacos(e.Telefone);
+            }
+            await _clientes.SaveAsync(ct);
+            return c.Id;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _log.LogWarning(ex, "Encomenda {Ref}: não foi possível ligar o cliente — a venda fica sem cliente.", e.Referencia);
+            return null;
+        }
+    }
+
+    private static string? SemEspacos(string? s) => string.IsNullOrWhiteSpace(s) ? null : new string(s.Where(ch => !char.IsWhiteSpace(ch)).ToArray());
 
     public async Task RegistarValorDiferenteAsync(EncomendaLoja e, string? valorRecebido, CancellationToken ct = default)
     {
@@ -547,6 +613,7 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         var e = await Load(id, ct);
         var de = e.Estado;
         var para = req.Estado;
+        var seguimentoAntes = e.NumeroSeguimento;
         if (de == para && para != EncomendaLojaEstado.Enviada) return await GetAsync(id, ct);
 
         var permitido = (de, para) switch
@@ -591,7 +658,9 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         // 17/12 (Bruno, como a Dional: «Preparação em curso»): email quando começa a preparação.
         if (para == EncomendaLojaEstado.EmPreparacao && de != EncomendaLojaEstado.EmPreparacao)
             await EmailCliente(e, EmailsEncomendaLoja.EmPreparacao(e, LinkSeguimento(e)), ct);
-        if (para == EncomendaLojaEstado.Enviada && de != EncomendaLojaEstado.Enviada)
+        // 22/12: o código CTT posto (ou corrigido) depois de marcar enviada também chega ao cliente.
+        if (para == EncomendaLojaEstado.Enviada && (de != EncomendaLojaEstado.Enviada
+                || (e.NumeroSeguimento is not null && e.NumeroSeguimento != seguimentoAntes)))
             await EmailCliente(e, EmailsEncomendaLoja.Enviada(e, LinkSeguimento(e)), ct);
         if (para == EncomendaLojaEstado.Entregue)
             await EmailCliente(e, EmailsEncomendaLoja.Entregue(e, LinkSeguimento(e)), ct);
@@ -614,12 +683,27 @@ public sealed class EncomendaLojaService : IEncomendaLojaService
         // Pago no site = entregue ao cliente para efeitos da fatura-recibo (o Moloni só fatura vendas entregues).
         if (venda.Estado != VendaEstado.Entregue)
             await _vendas.MudarEstadoAsync(vendaId, new MudarEstadoVendaRequest(VendaEstado.Entregue, MetodoVenda(e)), ct);
-        var comNif = e.Nif is { } nif ? new MoloniDadosFiscais(nif, e.FaturacaoNome ?? e.Nome,
-            e.FaturacaoMorada ?? e.Morada, e.FaturacaoCodigoPostal ?? e.CodigoPostal, e.FaturacaoLocalidade ?? e.Localidade) : null;
-        await _moloni.EmitirAsync(vendaId, new MoloniEmitirRequest(MoloniDocumento.FaturaRecibo, PaymentMethod: MetodoVenda(e),
-            Notas: $"Encomenda online {e.Referencia} (lopestech.pt/loja)", SemNif: comNif is null, ComNif: comNif), ct);
+        await _moloni.EmitirAsync(vendaId, PedidoFatura(e), ct);
         await _audit.LogAsync(AuditAction.Update, nameof(EncomendaLoja), e.Id, new { e.Referencia, operation = "fatura_emitida" }, e.TenantId, null, ct);
         return await GetAsync(id, ct);
+    }
+
+    public async Task<MoloniPreviaDto> PreVisualizarFaturaAsync(Guid id, CancellationToken ct = default)
+    {
+        if (_moloni is null) throw new ValidationException("moloni_inativo", "A ligação ao Moloni ON não está configurada.");
+        var e = await Load(id, ct);
+        if (e.VendaId is not { } vendaId)
+            throw new ValidationException("encomenda_sem_venda", e.PagaEm is null ? "A encomenda ainda não está paga." : "A encomenda não tem venda (ver o problema indicado).");
+        return await _moloni.PreVisualizarAsync(vendaId, PedidoFatura(e), ct);
+    }
+
+    /// <summary>O pedido de fatura de uma encomenda — o mesmo na pré-visualização e na emissão.</summary>
+    private static MoloniEmitirRequest PedidoFatura(EncomendaLoja e)
+    {
+        var comNif = e.Nif is { } nif ? new MoloniDadosFiscais(nif, e.FaturacaoNome ?? e.Nome,
+            e.FaturacaoMorada ?? e.Morada, e.FaturacaoCodigoPostal ?? e.CodigoPostal, e.FaturacaoLocalidade ?? e.Localidade) : null;
+        return new MoloniEmitirRequest(MoloniDocumento.FaturaRecibo, PaymentMethod: MetodoVenda(e),
+            Notas: $"Encomenda online {e.Referencia} (lopestech.pt/loja)", SemNif: comNif is null, ComNif: comNif);
     }
 
     public async Task<EncomendaLojaDto> EnviarFaturaAsync(Guid id, CancellationToken ct = default)

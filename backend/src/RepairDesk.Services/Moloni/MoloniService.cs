@@ -76,6 +76,18 @@ public sealed record MoloniEmitirRequest(
     /// <summary>Sprint 571: fatura com NIF — atualiza o cliente (ou cria-o) e o cliente do Moloni.</summary>
     MoloniDadosFiscais? ComNif = null);
 
+/// <summary>22/12: uma linha como vai na fatura (preço e total COM IVA, como o cliente paga).</summary>
+public sealed record MoloniPreviaLinhaDto(string Descricao, int Quantidade, decimal PrecoUnitario, decimal Desconto, decimal Taxa,
+    string? MotivoIsencao, decimal Total);
+
+/// <summary>
+/// 22/12: o que a fatura vai levar, montado com as mesmas regras da emissão mas sem falar com o Moloni nem gravar nada —
+/// para rever antes de emitir (uma fatura emitida só se corrige anulando, e fica na AT).
+/// </summary>
+public sealed record MoloniPreviaDto(string Documento, string ClienteNome, string? Nif, string? Morada, string? CodigoPostal,
+    string? Localidade, IReadOnlyList<MoloniPreviaLinhaDto> Linhas, decimal Base, decimal Iva, decimal Total,
+    string? Pagamento, string? Notas, IReadOnlyList<string> Avisos);
+
 public sealed record MoloniReciboRequest(PaymentMethod? PaymentMethod = null);
 
 public sealed record MoloniAnularRequest(string Motivo);
@@ -89,6 +101,8 @@ public interface IMoloniService
     Task<MoloniEstadoDto> ConfigurarAsync(MoloniConfigurarRequest req, CancellationToken ct = default);
     Task RemoverAsync(CancellationToken ct = default);
     Task<VendaDto> EmitirAsync(Guid vendaId, MoloniEmitirRequest req, CancellationToken ct = default);
+    /// <summary>22/12: a fatura que <see cref="EmitirAsync"/> emitiria com este pedido — não emite nem grava.</summary>
+    Task<MoloniPreviaDto> PreVisualizarAsync(Guid vendaId, MoloniEmitirRequest req, CancellationToken ct = default);
     Task<VendaDto> ReciboAsync(Guid vendaId, MoloniReciboRequest req, CancellationToken ct = default);
     Task<VendaDto> AnularAsync(Guid vendaId, MoloniAnularRequest req, CancellationToken ct = default);
     Task<VendaDto> OrcamentoAsync(Guid vendaId, MoloniOrcamentoRequest req, CancellationToken ct = default);
@@ -289,6 +303,54 @@ public partial class MoloniService : IMoloniService
 
         await GuardarPdfAsync(key, companyId, apiCode, documentId, venda.Id, ct);
         return await _vendaService.GetAsync(venda.Id, ct);
+    }
+
+    public async Task<MoloniPreviaDto> PreVisualizarAsync(Guid vendaId, MoloniEmitirRequest req, CancellationToken ct = default)
+    {
+        var venda = await _vendas.FindByIdWithItemsAsync(vendaId, ct) ?? throw new NotFoundException("Venda", vendaId);
+        var avisos = new List<string>();
+        if (venda.InvoiceNumber is not null) avisos.Add($"Esta venda já tem a fatura {venda.InvoiceNumber}.");
+
+        // Cliente — as mesmas regras de ClienteDaFaturaAsync / ClienteMoloniAsync.
+        string nome = "Consumidor final";
+        string? nif = null, morada = null, cp = null, localidade = null;
+        if (!req.SemNif && req.ComNif is { } f)
+        {
+            try { (nif, nome, morada, cp, localidade) = ValidarDadosFiscais(f); }
+            catch (ValidationException ex)
+            {
+                avisos.Add($"Dados fiscais: {ex.Message}");
+                (nif, nome, morada, cp, localidade) = (f.Nif, f.Nome, f.Morada, f.CodigoPostal, f.Localidade);
+            }
+        }
+        else if (!req.SemNif && venda.Cliente is { } c && NifLimpo(c.Nif) is not null)
+        {
+            (nif, nome, morada, cp, localidade) = (c.Nif, string.IsNullOrWhiteSpace(c.NomeFaturacao) ? c.Nome : c.NomeFaturacao, c.Morada, c.CodigoPostal, c.Localidade);
+        }
+
+        var motivo = Limpar(req.MotivoIsencao, 10)?.ToUpperInvariant();
+        var linhas = new List<MoloniPreviaLinhaDto>();
+        foreach (var item in venda.Items.Where(i => !i.PorFora).OrderBy(i => i.Ordem).ThenBy(i => i.CreatedAt))
+        {
+            var taxa = item.RegimeMargem ? 0m : item.IvaRate;
+            var isencao = item.RegimeMargem ? MotivoMargem : taxa > 0 ? null : motivo;
+            if (taxa == 0 && isencao is null) avisos.Add($"«{item.Descricao}» está a 0% e falta o motivo de isenção — a emissão vai falhar.");
+            linhas.Add(new MoloniPreviaLinhaDto(TextoFatura(item.Descricao, 200), item.Quantidade, item.PrecoUnitarioCents / 100m,
+                item.DescontoCents / 100m, taxa, isencao, item.TotalCents / 100m));
+        }
+        if (linhas.Count == 0) avisos.Add("A venda não tem linhas para faturar.");
+
+        var total = linhas.Sum(l => l.Total);
+        var baseTotal = linhas.GroupBy(l => l.Taxa).Sum(g => Math.Round(g.Sum(l => l.Total) / (1 + g.Key / 100m), 2, MidpointRounding.AwayFromZero));
+        var documento = req.Tipo switch
+        {
+            MoloniDocumento.Fatura => "Fatura",
+            MoloniDocumento.FaturaSimplificada => "Fatura simplificada",
+            _ => "Fatura-recibo",
+        };
+        var pagamento = req.Tipo == MoloniDocumento.Fatura ? null : NomePagamento(req.PaymentMethod ?? venda.PaymentMethod);
+        return new MoloniPreviaDto(documento, nome, nif, morada, cp, localidade, linhas, baseTotal, total - baseTotal, total,
+            pagamento, Limpar(req.Notas, 1000), avisos);
     }
 
     public async Task<VendaDto> ReciboAsync(Guid vendaId, MoloniReciboRequest req, CancellationToken ct = default)
@@ -775,17 +837,19 @@ public partial class MoloniService : IMoloniService
         return criado!["productId"]!.GetValue<int>();
     }
 
+    private static string NomePagamento(PaymentMethod metodo) => metodo switch
+    {
+        PaymentMethod.Dinheiro => "Dinheiro",
+        PaymentMethod.Cartao => "Cartão",
+        PaymentMethod.TransferenciaBancaria => "Transferência bancária",
+        PaymentMethod.MBWay => "MB Way",
+        PaymentMethod.Multibanco => "Multibanco",
+        _ => "Outro",
+    };
+
     private async Task<int> MetodoPagamentoAsync(string key, int companyId, MoloniConfig cfg, Tenant t, PaymentMethod metodo, CancellationToken ct)
     {
-        var nome = metodo switch
-        {
-            PaymentMethod.Dinheiro => "Dinheiro",
-            PaymentMethod.Cartao => "Cartão",
-            PaymentMethod.TransferenciaBancaria => "Transferência bancária",
-            PaymentMethod.MBWay => "MB Way",
-            PaymentMethod.Multibanco => "Multibanco",
-            _ => "Outro",
-        };
+        var nome = NomePagamento(metodo);
         if (cfg.MetodosPagamento.TryGetValue(Normalizar(nome), out var id)) return id;
         var criado = await _client.ExecutarAsync(key,
             "mutation($c:Int!,$d:PaymentMethodInsert!){ paymentMethodCreate(companyId:$c, data:$d) { errors { field msg } data { paymentMethodId } } }",

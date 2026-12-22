@@ -60,6 +60,37 @@ export interface Encomenda {
   faturacaoLocalidade?: string | null;
 }
 
+/** 22/12: a fatura que «Emitir» vai criar (preços e totais com IVA). */
+export interface FaturaPreviaLinha {
+  descricao: string;
+  quantidade: number;
+  precoUnitario: number;
+  desconto: number;
+  taxa: number;
+  motivoIsencao: string | null;
+  total: number;
+}
+
+export interface FaturaPrevia {
+  documento: string;
+  clienteNome: string;
+  nif: string | null;
+  morada: string | null;
+  codigoPostal: string | null;
+  localidade: string | null;
+  linhas: FaturaPreviaLinha[];
+  base: number;
+  iva: number;
+  total: number;
+  pagamento: string | null;
+  notas: string | null;
+  avisos: string[];
+}
+
+/** Página de seguimento dos CTT para um nº de objeto. */
+export const linkCtt = (codigo: string) =>
+  `https://www.ctt.pt/feapl_2/app/open/objectSearch/objectSearch.jspx?objects=${encodeURIComponent(codigo)}`;
+
 export interface CodigoDesconto {
   id: string;
   codigo: string;
@@ -98,6 +129,7 @@ export const encomendasApi = {
   list: () => api.get<Encomenda[]>('/loja/encomendas').then((r) => r.data),
   mudarEstado: (id: string, estado: EncomendaEstado, numeroSeguimento?: string | null) =>
     api.put<Encomenda>(`/loja/encomendas/${id}/estado`, { estado, numeroSeguimento: numeroSeguimento ?? null }).then((r) => r.data),
+  previaFatura: (id: string) => api.get<FaturaPrevia>(`/loja/encomendas/${id}/fatura/previa`).then((r) => r.data),
   emitirFatura: (id: string) => api.post<Encomenda>(`/loja/encomendas/${id}/fatura`).then((r) => r.data),
   enviarFatura: (id: string) => api.post<Encomenda>(`/loja/encomendas/${id}/fatura/enviar`).then((r) => r.data),
   emailsTeste: (para: string | null) =>

@@ -27,6 +27,11 @@ public sealed class LojaEncomendasController : ControllerBase
     [HttpPost("{id:guid}/fatura")]
     public async Task<ActionResult<EncomendaLojaDto>> EmitirFatura(Guid id, CancellationToken ct) => Ok(await _service.EmitirFaturaAsync(id, ct));
 
+    /// <summary>22/12: a fatura que «Emitir» vai criar — para rever antes (não emite).</summary>
+    [HttpGet("{id:guid}/fatura/previa")]
+    public async Task<ActionResult<RepairDesk.Services.Moloni.MoloniPreviaDto>> PreVisualizarFatura(Guid id, CancellationToken ct)
+        => Ok(await _service.PreVisualizarFaturaAsync(id, ct));
+
     /// <summary>14/12: envia a fatura (PDF em anexo) ao cliente.</summary>
     [HttpPost("{id:guid}/fatura/enviar")]
     public async Task<ActionResult<EncomendaLojaDto>> EnviarFatura(Guid id, CancellationToken ct) => Ok(await _service.EnviarFaturaAsync(id, ct));

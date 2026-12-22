@@ -119,6 +119,12 @@ public class ClienteRepository : IClienteRepository
     public Task<Cliente?> FindByTelefoneAsync(string telefoneNormalizado, CancellationToken ct = default)
         => _db.Clientes.FirstOrDefaultAsync(c => c.Telefone == telefoneNormalizado, ct);
 
+    public Task<Cliente?> FindByEmailAsync(string email, CancellationToken ct = default)
+    {
+        var e = email.Trim().ToLower();
+        return _db.Clientes.OrderBy(c => c.CreatedAt).FirstOrDefaultAsync(c => c.Email != null && c.Email.ToLower() == e, ct);
+    }
+
     public async Task<(IReadOnlyList<Cliente> Items, int Total)> SearchAsync(
         string? query,
         int page,
