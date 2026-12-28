@@ -120,7 +120,8 @@ public class VendaFaturaService : IVendaFaturaService
         await using var s = await _storage.DownloadAsync(KeyPrefix + venda.FaturaPdfPath, ct);
         using var ms = new MemoryStream();
         await s.CopyToAsync(ms, ct);
-        return (ms.ToArray(), NomeSeguro(venda.InvoiceNumber ?? $"venda-{venda.Numero}") + ".pdf");
+        var cliente = venda.Cliente is { } c ? (string.IsNullOrWhiteSpace(c.NomeFaturacao) ? c.Nome : c.NomeFaturacao) : null;
+        return (ms.ToArray(), NomeDocumentoPdf.Criar(venda.InvoiceEmittedAt ?? venda.Data, venda.InvoiceNumber, cliente, $"venda-{venda.Numero}"));
     }
 
     public async Task<(byte[] Zip, string Filename)> ExportZipAsync(DateTime from, DateTime to, CancellationToken ct = default)

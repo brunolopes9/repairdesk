@@ -476,7 +476,9 @@ public partial class MoloniService : IMoloniService
         };
         if (apiCode is null || id is not { } documentId) throw new NotFoundException("DocumentoMoloni", vendaId);
         var pdf = await ObterPdfAsync(key, companyId, apiCode, documentId, ct);
-        return (pdf, (nome ?? documento).Replace('/', '-') + ".pdf");
+        var data = documento == "fatura" ? venda.InvoiceEmittedAt ?? venda.Data : venda.Data;
+        var cliente = venda.Cliente is { } c ? (string.IsNullOrWhiteSpace(c.NomeFaturacao) ? c.Nome : c.NomeFaturacao) : null;
+        return (pdf, RepairDesk.Services.Vendas.NomeDocumentoPdf.Criar(data, nome, cliente, documento));
     }
 
     public async Task SincronizarClienteAsync(Guid clienteId, CancellationToken ct = default)
