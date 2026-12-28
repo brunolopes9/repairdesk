@@ -361,7 +361,16 @@ public sealed class SupplierInvoiceImportService : ISupplierInvoiceImportService
             CreatedByApiKeyId = apiKeyId,
         };
 
-        await DescartarRepetidaAsync(entity, ct);
+        // 28/12: as faturas que o próprio negócio emite (FR EQUIPAMENTOS/22…, enviadas por email ao cliente com
+        // cópia para a caixa das faturas) entravam como "compra" do fornecedor «Bruno …». Emitente = nós → é
+        // uma venda, já está no Mender; fica rejeitada com o motivo à vista em vez de pendente.
+        if (await EmitidaPeloProprioAsync(tenantId, nifLlm, fornecedorNameRaw, ct))
+        {
+            entity.Status = SupplierInvoiceImportStatus.Rejected;
+            entity.RejectionReason = "Fatura emitida por ti (é uma venda, não uma compra) — já está nas Vendas.";
+            entity.ProcessedAt = DateTime.UtcNow;
+        }
+        else await DescartarRepetidaAsync(entity, ct);
         status = entity.Status;
         await _repo.AddAsync(entity, ct);
         await _repo.SaveAsync(ct);
@@ -1147,6 +1156,18 @@ public sealed class SupplierInvoiceImportService : ISupplierInvoiceImportService
     /// <summary>Sprint 579: o NIF do próprio negócio — aparece em todas as faturas como cliente, nunca é o emitente.</summary>
     private async Task<string?> NifProprioAsync(Guid tenantId, CancellationToken ct)
         => _tenants is null ? null : (await _tenants.FindByIdAsync(tenantId, ct))?.Nif;
+
+    /// <summary>O emitente lido é o próprio negócio: o NIF do emitente (LLM) é o nosso, ou o nome é o nome legal.</summary>
+    private async Task<bool> EmitidaPeloProprioAsync(Guid tenantId, string? nifEmitente, string? nomeEmitente, CancellationToken ct)
+    {
+        if (_tenants is null) return false;
+        var t = await _tenants.FindByIdAsync(tenantId, ct);
+        if (t is null) return false;
+        if (NifFornecedor.Chave(nifEmitente) is { } n && n == NifFornecedor.Chave(t.Nif)) return true;
+        static string Simples(string? s) => new((s ?? "").ToUpperInvariant().Where(char.IsLetterOrDigit).ToArray());
+        var nome = Simples(nomeEmitente);
+        return nome.Length >= 8 && nome == Simples(t.LegalName);
+    }
 
     /// <summary>
     /// Sprint 579: fornecedor conhecido identificado pelo NIF — o lido pelo LLM (foto) ou, num PDF, o que
